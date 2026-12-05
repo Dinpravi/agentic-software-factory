@@ -1,0 +1,21 @@
+Extend the existing Apex Industrial website with a product catalogue management module.
+
+Requirements:
+
+1. Create a structured product data file containing at least 10 fictional industrial products.
+2. Each product must have a unique product ID, SKU, name, category, description, price, availability status and technical specifications.
+3. Create a product catalogue page displaying all available products in a responsive card layout.
+4. Implement product search by product name, SKU and description.
+5. Implement category filtering and availability filtering.
+6. Add a product detail view displaying complete product information and technical specifications.
+7. Validate product data to prevent missing required fields, duplicate SKUs, invalid prices and invalid availability statuses.
+8. Keep product data local using JSON files. Do not connect to external APIs, databases or commercial services.
+
+Acceptance criteria:
+
+- AC1: At least 10 products are loaded from the local product data file.
+- AC2: Every product displays its name, SKU, category and availability.
+- AC3: Search works using product name, SKU and description.
+- AC4: Category and availability filters work correctly.
+- AC5: Product detail view displays complete technical specifications.
+- AC6: Invalid product records are detected and reported by automated tests.

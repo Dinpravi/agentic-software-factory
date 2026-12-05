@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="260" viewBox="0 0 400 260" role="img" aria-label="Placeholder: CNC machining centre">
+  <rect width="400" height="260" fill="#d2d6dc"/>
+  <rect x="90" y="50" width="220" height="150" rx="8" fill="#2e4155"/>
+  <rect x="110" y="70" width="120" height="90" rx="4" fill="#9aa5b1"/>
+  <rect x="245" y="70" width="45" height="30" rx="3" fill="#f2b705"/>
+  <circle cx="257" cy="125" r="7" fill="#e5e9ee"/>
+  <circle cx="278" cy="125" r="7" fill="#e5e9ee"/>
+  <rect x="160" y="80" width="12" height="40" fill="#1c2a39"/>
+  <rect x="130" y="140" width="80" height="10" fill="#1c2a39"/>
+  <rect x="80" y="200" width="240" height="14" fill="#1c2a39"/>
+  <text x="200" y="245" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#1c2a39" text-anchor="middle">CNC Machining Centre</text>
+</svg>

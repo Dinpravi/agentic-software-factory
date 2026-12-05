@@ -1,0 +1,8 @@
+{
+  "name": "product-page-prices",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test"
+  }
+}

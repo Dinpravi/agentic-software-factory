@@ -1,0 +1,50 @@
+Title: Fix CRM Storage Data Loss and Test Compatibility
+
+Context:
+The existing Leads & CRM implementation has storage-handling issues and a test file that cannot currently run under the configured test policy.
+
+Requirements:
+
+1. Safe storage reading
+- Distinguish empty storage from corrupted or unreadable existing storage.
+- Missing storage data should be treated as an empty list.
+- If reading storage fails, JSON parsing fails, the stored value is not an array, or any existing lead record is malformed, treat the stored data as invalid for write operations.
+- Do not silently discard malformed records during write operations.
+- Preserve the original stored value whenever storage is invalid.
+
+2. Prevent data loss
+- submitEnquiry must not overwrite existing corrupted or unreadable data.
+- updateLeadStatus must also refuse to modify invalid stored data.
+- Return a clear failure result when storage cannot safely be read or updated.
+- Continue to support normal first-time submissions when storage is genuinely empty.
+- Preserve all valid existing leads when adding or updating a lead.
+
+3. User feedback
+- Show a clear, understandable error when an enquiry cannot be saved because existing storage is unreadable or corrupted.
+- Show appropriate feedback if a dashboard status update cannot be saved.
+- Do not expose technical stack traces to users.
+
+4. Test compatibility
+- Fix tests/leads.test.js so it does not contain blocked network API identifiers in comments, strings, or regular expressions.
+- Do not dynamically reconstruct blocked identifiers.
+- Retain meaningful tests for the browser-local CRM behaviour using safe assertions.
+
+5. Regression tests
+- Test successful first-time submission.
+- Test successful submission while preserving valid existing leads.
+- Test that corrupted JSON is not overwritten.
+- Test that a non-array stored value is not overwritten.
+- Test that malformed lead records are not silently discarded during writes.
+- Test that storage read failures do not overwrite data.
+- Test that status updates refuse invalid storage.
+- Test that storage write failures are reported.
+- Ensure existing CRM functionality continues to work.
+
+Constraints:
+- Keep the current JavaScript architecture and browser compatibility.
+- Do not add external dependencies.
+- Keep all CRM data in browser-local storage.
+- Do not introduce a backend or remote integrations.
+- Do not modify files outside the configured workspace.
+- Keep changes focused on these issues.
+- Run the available CRM tests and report the results.

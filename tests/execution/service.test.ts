@@ -86,6 +86,17 @@ describe('executePlan: success', () => {
     expect(result).toMatchObject({ status: 'partially_completed', completedSteps: ['S1'], blockedSteps: ['S2'], blockers: ['Cannot run tests without a shell.'] });
   });
 
+  it('carries reported local stand-ins into the result, and omits the field when there are none', async () => {
+    const standIns = ['CRM: src/crm-stand-in.ts, in-memory store with fictional accounts'];
+    const { result } = await run((t) => succeedingExecutor(t, makeReport({ standIns })));
+    expect(result).toMatchObject({ status: 'completed', standIns });
+    expect(validateExecutionResult(result).ok).toBe(true);
+
+    const none = await run((t) => succeedingExecutor(t, makeReport({ standIns: [] })));
+    expect(none.result.status).toBe('completed');
+    expect('standIns' in none.result).toBe(false);
+  });
+
   it('includes provider notes such as permission denials in diagnostics', async () => {
     const { result } = await run((tree) =>
       fakeExecutor((req) => {

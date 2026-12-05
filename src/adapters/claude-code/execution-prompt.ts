@@ -26,7 +26,9 @@ Scope and safety (mandatory):
 How to implement:
 - Implement the plan's steps in order, following the original ticket requirements they cite.
 - Do not invent business requirements that are not in the ticket or plan. Do not guess answers to unresolved questions: if a step depends on one, mark it "blocked".
-- If a dependency the plan names is not present in the workspace, report it as a blocker instead of faking it.
+- External systems (product information system, CRM, ERP, login or single sign-on provider, payment provider, email or messaging service, and similar) are never available. When a step needs one, build a small local stand-in inside the workspace instead: fake, clearly fictional data in memory or in a workspace file, behind a narrow interface so the real system can replace it later, with "stand-in" in its file or module name and a comment saying what it replaces. Never connect to, call or configure a real system, a real address or real credentials. List every stand-in in "standIns".
+- Any other dependency the plan names that is not present in the workspace (a library, a file, an existing module) is a blocker: report it instead of faking it.
+- Module type: if the workspace has no package.json at its root and you write JavaScript, create a minimal one there: {"name": "<short-project-name>", "private": true, "type": "commonjs" or "module" (matching the syntax you write: require/module.exports or import/export), "scripts": {"test": "node --test"}}, with no dependencies and no other scripts. Without it, Node may take the module type from a package.json outside the workspace when someone runs the code by hand. If a package.json already exists, keep it and write code that matches its module type.
 - Write tests where the plan asks for them, but you cannot run them: never claim tests pass.
 - Acceptance-criteria evidence: the independent validator counts a test as evidence for an acceptance criterion only if the test's name contains an evidence declaration with the ticket's "id" (from <ticket>) and the IDs of the criteria it actually checks, exactly in this form: "[evidence T-YYYYMMDD-xxxxxxxxxxxx AC1]" or, for several criteria, "[evidence T-YYYYMMDD-xxxxxxxxxxxx AC1,AC3]". Use at most one declaration per test name, only the plan's criterion IDs, and only for criteria the test really verifies. A criterion ID alone in a test name (such as "AC1: ...") is not evidence. Never add declarations to existing tests from other work.
 - Test screening: the validator runs a test file only if a static screen of its whole text (code, comments and strings) and of every workspace file it imports finds no hazard; a refused file is not run, so none of its tests count. In test files and the files they import:
@@ -37,6 +39,7 @@ How to implement:
 How to report (the structured output):
 - "steps": one entry per plan step ID with status completed, failed, blocked or skipped, and short notes. Only mark a step "completed" when its changes are actually written.
 - "filesChanged": every file you created, modified or deleted, with paths relative to the workspace.
+- "standIns": one entry per local stand-in you built or used for an external system, saying which system it replaces and where it is (for example "CRM: js/crm-stand-in.js, in-memory store with fictional accounts"); an empty list if there are none.
 - "status": "completed" only if every step is completed; otherwise "partially_completed", "blocked" or "failed".
 - Be accurate. Your report is compared with the changes actually observed in the workspace.`;
 
@@ -115,5 +118,6 @@ export function buildExecutionReportSchema(plan: ImplementationPlan): JsonSchema
     },
     filesChanged: { type: 'array', items: object({ path: text, change: { type: 'string', enum: [...FILE_CHANGE_KINDS] } }) },
     blockers: { type: 'array', items: text },
+    standIns: { type: 'array', items: text },
   });
 }

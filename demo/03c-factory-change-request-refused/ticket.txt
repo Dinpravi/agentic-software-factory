@@ -1,0 +1,38 @@
+Title: Improve Acceptance Evidence Mapping Accuracy
+
+Context:
+The validation engine currently associates acceptance criteria with executed tests using criterion identifiers found in test names. This can produce incorrect evidence when a test mentions an AC identifier but tests unrelated functionality.
+
+Requirements:
+
+1. Accurate evidence mapping
+- Do not treat an acceptance criterion identifier in a test name as sufficient proof that the criterion passed.
+- Evidence must be relevant to the actual acceptance criterion.
+- A test must contain meaningful assertions that verify the behaviour described by the criterion.
+- Do not infer successful coverage from test names alone.
+
+2. Evidence scope
+- Continue restricting acceptance evidence to test files created or modified by the selected execution.
+- Existing tests from earlier executions must remain regression tests only.
+- Regression test results must never independently mark current acceptance criteria as passed.
+
+3. Evidence verification
+- Introduce a reliable mechanism to associate tests with acceptance criteria.
+- Reject missing, invalid, ambiguous or unrelated evidence.
+- Criteria without reliable evidence must remain unverified.
+- Do not use Claude's claims or test names alone as proof.
+
+4. Regression tests
+- Add tests showing that an unrelated test mentioning AC1 cannot satisfy AC1.
+- Add tests showing that a relevant test with meaningful assertions can provide evidence.
+- Add tests showing that tests from previous executions cannot satisfy current criteria.
+- Add tests for missing and invalid evidence metadata.
+- Ensure existing validation behaviour remains correct.
+
+Constraints:
+- Keep the current architecture.
+- Do not add external dependencies.
+- Do not weaken safety, validation or workspace restrictions.
+- Keep changes focused on acceptance evidence accuracy.
+- Run the complete factory test suite, typecheck and build.
+- Report all modified files and test results.

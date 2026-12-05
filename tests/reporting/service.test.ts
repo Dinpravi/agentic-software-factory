@@ -61,6 +61,20 @@ describe('generateTicketReport: successful lifecycle', () => {
     expect(r.outstandingIssues).toEqual([]);
   });
 
+  it('lists reported local stand-ins in the execution section and as outstanding issues, without changing the status', async () => {
+    const standIns = ['CRM: src/crm-stand-in.js, in-memory store with fictional accounts'];
+    const fixture = await reportFixture({ executionOverrides: { standIns } });
+    await validateFixture(fixture);
+    const r = report(fixture);
+    expect(r.overall.status).toBe('completed');
+    expect(r.execution.standIns).toEqual(standIns);
+    expect(r.outstandingIssues).toEqual([expect.stringMatching(/^Uses a local stand-in instead of a real external system .*CRM: src\/crm-stand-in\.js/) as unknown]);
+    expect(validateTicketReport(r).ok).toBe(true);
+    const markdown = renderReportMarkdown(r);
+    expect(markdown).toContain('**Local stand-ins for external systems** (reported by the provider; not the real systems)');
+    expect(markdown).toContain('- CRM: src/crm-stand-in.js, in-memory store with fictional accounts');
+  });
+
   it('keeps the provider summary as a claim and never counts it as evidence', async () => {
     const fixture = await reportFixture();
     await validateFixture(fixture, { runTests: false });

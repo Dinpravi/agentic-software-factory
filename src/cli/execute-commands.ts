@@ -93,6 +93,7 @@ export function formatExecutionResult(result: ExecutionResult): string {
   section('Files modified (observed)', result.files.modified);
   section('Files deleted (observed)', result.files.deleted);
   section('Blockers', result.blockers);
+  section('Local stand-ins for external systems (reported)', result.standIns ?? []);
   section('Diagnostics', result.diagnostics);
   if (result.error) {
     lines.push(`Error (${result.error.code}${result.error.kind ? `/${result.error.kind}` : ''}${result.error.retryable ? ', retryable' : ''}): ${result.error.message}`);

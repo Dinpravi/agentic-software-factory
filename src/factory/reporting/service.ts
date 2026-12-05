@@ -130,6 +130,7 @@ function executionFrom(execution: ExecutionResult | undefined, others: readonly 
     failedSteps: execution.failedSteps,
     blockedSteps: execution.blockedSteps,
     ...(execution.summary !== undefined ? { providerSummary: execution.summary } : {}),
+    ...(execution.standIns !== undefined && execution.standIns.length > 0 ? { standIns: execution.standIns.slice(0, MAX_LIST) } : {}),
     ...(execution.error ? { error: { code: execution.error.code, message: execution.error.message } } : {}),
     diagnostics: execution.diagnostics.slice(0, MAX_DIAGNOSTICS),
     otherExecutions,
@@ -211,6 +212,9 @@ function issuesFor(report: Omit<TicketReport, 'outstandingIssues' | 'limitations
   if (execution.status === 'not_executed') issues.push('The ticket has not been executed.');
   if (execution.status === 'unavailable') issues.push(`The execution result is unavailable${execution.reason ? `: ${execution.reason}` : '.'}`);
   if (execution.error) issues.push(`Execution error (${execution.error.code}): ${execution.error.message}`);
+  for (const standIn of execution.standIns ?? []) {
+    issues.push(`Uses a local stand-in instead of a real external system (reported by the provider; connect the real system before production): ${standIn}`);
+  }
   for (const [label, steps] of [['failed', execution.failedSteps], ['blocked', execution.blockedSteps], ['unfinished', execution.unfinishedSteps]] as const) {
     if (steps.length > 0 && execution.status !== 'not_executed') issues.push(`Plan steps ${label}: ${steps.join(', ')}.`);
   }
@@ -231,7 +235,7 @@ function issuesFor(report: Omit<TicketReport, 'outstandingIssues' | 'limitations
 
 function limitationsFor(report: Pick<TicketReport, 'safety' | 'usage' | 'validation' | 'execution'>): string[] {
   const out = [
-    'Acceptance criteria count as passed only through executed test cases that name them; a test that names a criterion but checks the wrong thing still counts.',
+    'Acceptance criteria count as passed only through executed test cases that declare them; a test that declares a criterion but checks the wrong thing still counts.',
     "The execution provider's summary and step claims are reported as claims, never as evidence.",
     'The safety assessment is keyword-based; it is a gate in front of the technical restrictions, not proof that the ticket is safe.',
   ];

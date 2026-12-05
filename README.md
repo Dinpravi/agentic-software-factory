@@ -1,11 +1,165 @@
 # PULS Software Factory
 
-An AI-powered, ticket-driven software engineering automation system, built for
-the PULS Software Factory Capability Test. This repository currently contains
-a strict TypeScript CLI with ticket ingestion, requirement planning (rule-based
-or Claude Code), plan execution with Claude Code in an isolated workspace,
-independent validation, a central Safety Engine and ticket reports, plus
-configuration validation, a health check and a test suite.
+A ticket-driven software factory, built for the PULS Software Factory
+Capability Test. A ticket goes in as plain text. The factory checks it for
+safety and plans it. Claude Code implements the plan in an isolated
+workspace. The factory then validates the result itself, running the tests,
+and writes a report that says what was produced, how it was checked and
+what is still open. When a ticket cannot be done, the result is a clear
+explanation instead: needs clarification, blocked, or not verifiable, with
+the reasons.
+
+- **Results of the demo tickets** (three platform areas, run one after
+  another in this repository): [demo/README.md](demo/README.md)
+- **Quick start:** [below](#quick-start)
+- **Full reference:** the sections from [Requirements](#requirements)
+  onwards
+
+## Quick start
+
+You need Node.js (see [Requirements](#requirements)) and the
+[Claude Code](https://docs.claude.com/en/docs/claude-code) CLI. Sign in to
+Claude Code once with your own account by running `claude` interactively.
+The factory uses that login. It needs no API key, and nothing else is
+personal to the author.
+
+```bash
+npm install
+npm run health                      # builds, then checks the environment
+
+# 1. Give it a ticket: any plain-text file, as it comes from a ticket system.
+node dist/cli/index.js ticket add my-ticket.txt     # prints the ticket ID, e.g. T-20261205-0123456789ab
+
+# 2. Optional previews (they write nothing)
+node dist/cli/index.js safety <ticket-id>
+node dist/cli/index.js plan <ticket-id>
+
+# 3. Implement it in the workspace (calls Claude Code)
+node dist/cli/index.js execute <ticket-id> --provider claude
+
+# 4. Validate it independently, running the tests
+node dist/cli/index.js validate <ticket-id> --run-tests
+
+# 5. Report: what was produced, how it was checked, what is open, time and cost
+node dist/cli/index.js report <ticket-id>
+```
+
+- The workspace is `workspace/` (set `FACTORY_WORKSPACE_DIR` to change it).
+  Tickets run one after another in the same workspace, so later tickets
+  build on earlier ones.
+- Every step saves its record to `runs/`, and reports are written as
+  Markdown and JSON.
+- Exit codes are listed under [Configuration](#configuration) and in each
+  command's section.
+
+## How it works
+
+```
+ ticket.txt
+     │  ticket add          parse into requirements and acceptance criteria (copied, never invented)
+     ▼
+ tickets/<id>.json
+     │  execute             ┌─ Safety Engine: ticket and plan → allowed / requires_review / blocked
+     │                      ├─ planner (rule-based by default; Claude optional) → validated plan
+     │                      ├─ workspace checks (isolation, symlinks, credentials, fingerprints)
+     │                      └─ Claude Code in workspace/ with file tools only → structured report
+     ▼                         the factory reconciles that report with the changes it observes itself
+ runs/E-….json + .record.json
+     │  validate --run-tests  integrity, syntax, screened tests under Node's permission model;
+     │                        criteria pass only through declared, executed tests from this execution
+     ▼
+ runs/V-….json
+     │  report              status rules R1–R11, open issues, duration, cost (read-only)
+     ▼
+ runs/RPT-….md / .json
+```
+
+**External systems** (product information system, CRM, ERP, login provider,
+payment and similar) do not exist in this test. Claude Code builds a small,
+clearly named local stand-in for each one it needs, and reports it. The
+ticket report then lists every stand-in under "Outstanding issues". Nothing
+is ever sent to a real system or address.
+
+## Why this stack
+
+- **TypeScript (strict) on Node.js.** The factory handles untrusted data:
+  ticket text, model output and generated code. Strict types plus explicit
+  schema validation catch malformed records before they are used.
+  - Node.js is also what runs the generated tests. Its permission model
+    (`--permission`, read-only access to the workspace, no addons) is the
+    sandbox for them.
+  - The whole factory needs nothing but Node.js and npm.
+- **Claude Code CLI as the engine,** called as `claude -p` with a JSON
+  schema for its output.
+  - Reviewers use their own login. There is no API key handling and no
+    paid service beyond Claude Code itself.
+  - Claude Code's own permission system limits it to the workspace and to
+    file tools.
+- **Vitest** for the factory's own unit tests: about 1,500 tests, all without real
+  file, network or process access (enforced by `tests/setup/no-io.ts`).
+- **No other runtime dependencies.** Everything else uses the Node.js
+  standard library.
+
+## Key decisions
+
+1. **The factory never trusts the model's word.**
+   - Claude's report is reconciled with the file changes the factory
+     observes itself.
+   - "completed" is not "validated".
+   - Validation ignores Claude's claims completely
+     (`providerClaimsUsed: false`).
+2. **Evidence must be explicit.**
+   - An acceptance criterion passes only when a test that this execution
+     created or modified ran and passed, and that test's name declares the
+     criterion for this ticket (`[evidence <ticket-id> AC1]`).
+   - File existence, syntax checks and criterion IDs alone never count.
+3. **Safety is deny-by-default, in one place** (`src/safety`).
+   - The ticket and plan are checked before anything runs.
+   - Claude Code gets file tools only, inside the workspace.
+   - Protected files are fingerprinted before and after each run.
+   - Generated tests are screened before they run, and run with no
+     network, process or other dangerous APIs.
+4. **Requirements are copied, never invented.**
+   - The parser keeps the ticket's own wording and acceptance-criteria IDs.
+   - The planner must cite them.
+   - Unclear tickets come back as `needs_clarification` instead of being
+     guessed at.
+5. **The rule-based planner is the default.**
+   - It is deterministic, free and testable.
+   - Claude planning is optional (`--planner claude`), and its output goes
+     through the same validation.
+6. **Every stage leaves an auditable record** in `runs/`: the execution,
+   the plan and workspace manifest, the validation and the report. Each
+   record has a strict ID, is written exclusively (never overwritten), and
+   is redacted for secrets.
+
+## Known limitations
+
+- Only **JavaScript** test files run. TypeScript tests would need a
+  compiler the validator does not execute, so they count as not tested.
+- The factory **never installs packages** or runs `package.json` scripts.
+  A ticket that needs a package is flagged for review, and its tests may
+  be not verifiable.
+- Node's permission model does **not block network access** on Node 22/24.
+  The static test screen refuses network APIs, but it is a heuristic, not
+  a full sandbox.
+- The safety check of ticket text is **keyword-based**. It can block
+  harmless wording, such as "do not modify the factory", and it is backed
+  by the technical restrictions, not a replacement for them.
+- The executor cannot run commands, so it cannot run its own tests.
+  Mistakes in generated tests surface at validation, honestly, as failed or
+  not-run checks.
+- `workspace/` sits **inside the factory's repository**, whose own
+  `package.json` declares `"type": "module"`. A generated JavaScript
+  project without its own `package.json` would inherit that setting when
+  run by hand.
+  - The executor is therefore told to create a minimal `package.json` that
+    states the module type (no dependencies, `"test": "node --test"`).
+  - Validation is unaffected either way: its permission flags stop Node
+    reading files outside the workspace.
+- A passed criterion means a test declaring it passed. Whether that test
+  really checks the criterion still deserves a human review, and the
+  report says so.
 
 ## Requirements
 
@@ -752,6 +906,24 @@ claude -p --output-format json --json-schema <ExecutionReport schema>
 - **Missing capabilities are blockers:** the prompt tells Claude to mark a
   step `blocked` and explain why if it needs something it lacks (a shell, a
   package, an answer to an open question). The factory never grants more.
+- **Module type:** in a workspace without a `package.json`, Claude creates a
+  minimal one stating the module type it writes: `"commonjs"` or
+  `"module"`, no dependencies, and `"test": "node --test"`. This makes a
+  by-hand `node --test` behave like the validator, instead of inheriting
+  the factory's own `"type": "module"`.
+- **External systems get local stand-ins:** no product information system,
+  CRM, ERP, login, payment or email service is ever available.
+  - When a step needs one, Claude builds a small local stand-in in the
+    workspace instead. It uses fictional data, sits behind a narrow
+    interface, has "stand-in" in its name, and has a comment saying what it
+    replaces.
+  - It never connects to a real system, address or credential.
+  - Each stand-in is listed in the report's `standIns`. The factory keeps
+    the list in `ExecutionResult.standIns` (as a claim). The ticket report
+    shows it in the execution section and lists each stand-in as an
+    outstanding issue.
+  - Stand-ins do not change the status. The work is tested against the
+    stand-in, and the real integration stays open.
 - **Data on stdin:** the ticket title, requirements and full plan (steps,
   acceptance criteria, dependencies, assumptions, risks, open questions) are
   sent as escaped JSON on stdin. They never appear in arguments.
@@ -1708,6 +1880,8 @@ tickets        Stored tickets (<id>.json, git-ignored)
 runs           Execution results (<E-id>.json), execution records (<E-id>.record.json),
                validation reports (<V-id>.json) and ticket reports (<RPT-id>.json and
                <RPT-id>.md) (contents git-ignored)
+demo           Demo tickets as ingested, their ticket reports and a snapshot of the
+               workspace they built (static; the factory never reads it)
 ```
 
 See [CLAUDE.md](CLAUDE.md) for architecture details, coding conventions and

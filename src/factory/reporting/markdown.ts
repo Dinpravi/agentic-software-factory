@@ -111,6 +111,9 @@ export function renderReportMarkdown(report: TicketReport): string {
           `- Steps completed: ${execution.completedSteps.join(', ') || 'none'}; unfinished: ${execution.unfinishedSteps.join(', ') || 'none'}; failed: ${execution.failedSteps.join(', ') || 'none'}; blocked: ${execution.blockedSteps.join(', ') || 'none'}`,
           ...(execution.error ? [`- Error (${execution.error.code}): ${e(execution.error.message)}`] : []),
           ...(execution.providerSummary !== undefined ? [`- Provider's summary (a claim, not evidence): ${e(execution.providerSummary)}`] : []),
+          ...(execution.standIns !== undefined && execution.standIns.length > 0
+            ? ['', '**Local stand-ins for external systems** (reported by the provider; not the real systems)', '', ...execution.standIns.map((s) => `- ${e(s)}`)]
+            : []),
           ...(execution.diagnostics.length > 0 ? ['', '**Diagnostics**', '', ...execution.diagnostics.map((d) => `- ${e(d)}`)] : []),
         ].concat(execution.otherExecutions.length > 0
         ? ['', `**Other executions of this ticket** (not covered by this report)`, '', ...execution.otherExecutions.map((o) => `- \`${o.executionId}\` ${o.status}, finished ${o.completedAt}`)]

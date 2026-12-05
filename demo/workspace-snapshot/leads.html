@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Apex Industrial leads dashboard: review customer enquiries, update lead status, search and filter leads.">
+  <title>Leads Dashboard | Apex Industrial</title>
+  <link rel="icon" href="assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html#home" aria-label="Apex Industrial home">
+        <img class="brand-logo" src="assets/images/logo.svg" alt="" width="40" height="40">
+        <span class="brand-name">Apex Industrial</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <ul class="nav-list">
+          <li><a href="index.html#home">Home</a></li>
+          <li><a href="index.html#products">Products</a></li>
+          <li><a href="catalogue.html">Catalogue</a></li>
+          <li><a href="enquiry.html">Enquiry</a></li>
+          <li><a href="leads.html" aria-current="page">Leads</a></li>
+          <li><a href="index.html#about">About Us</a></li>
+          <li><a href="index.html#contact">Contact</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="leads-intro" class="hero leads-hero" aria-labelledby="leads-page-heading">
+      <div class="container hero-inner">
+        <p class="eyebrow">Leads &amp; CRM</p>
+        <h1 id="leads-page-heading">Leads dashboard</h1>
+        <p class="hero-text">
+          Review every customer enquiry, read the original message, and keep track
+          of each lead by updating its status. Leads are stored in this browser.
+        </p>
+      </div>
+    </section>
+
+    <section id="leads" class="section products leads" aria-labelledby="leads-heading">
+      <div class="container">
+        <h2 id="leads-heading" class="section-title">All leads</h2>
+
+        <dl id="leads-summary" class="leads-summary" aria-label="Leads by status"></dl>
+
+        <form id="leads-controls" class="catalogue-controls leads-controls" role="search" aria-label="Search and filter leads">
+          <div class="control">
+            <label for="leads-search">Search by name, email or company</label>
+            <input id="leads-search" name="q" type="search" autocomplete="off" placeholder="e.g. Jane Example or example.com">
+          </div>
+          <div class="control">
+            <label for="status-filter">Status</label>
+            <select id="status-filter" name="status">
+              <option value="">All statuses</option>
+            </select>
+          </div>
+          <div class="control control-actions">
+            <button id="leads-reset" class="btn btn-secondary" type="button">Reset filters</button>
+          </div>
+        </form>
+
+        <p id="leads-status" class="catalogue-status" role="status"></p>
+        <p id="leads-count" class="catalogue-count" aria-live="polite"></p>
+        <ul id="leads-list" class="leads-list"></ul>
+        <p id="leads-empty" class="catalogue-empty" hidden>No leads match your search and filter.</p>
+        <p id="leads-none" class="catalogue-empty" hidden>
+          No enquiries have been submitted yet. <a href="enquiry.html">Open the enquiry form</a>.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>&copy; 2026 Apex Industrial (fictional company). All rights reserved.</p>
+      <p><a href="#main">Back to top</a></p>
+    </div>
+  </footer>
+
+  <script src="js/leads.js"></script>
+  <script src="js/leads-dashboard.js"></script>
+</body>
+</html>
