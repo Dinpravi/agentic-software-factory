@@ -123,6 +123,8 @@ workspace/    Runtime: target project checkouts. Git-ignored contents.
 tickets/      Stored tickets, one <id>.json per ticket. The JSON files are
               git-ignored (`tickets/T-*.json`); other files here stay tracked.
 runs/         Runtime: run logs and artifacts. Git-ignored contents.
+demo/         Static record of the demo runs: ticket texts, reports and a
+              workspace snapshot. Never read or written by the factory.
 ```
 
 Dependency direction: `cli → factory → (adapters ports, safety, types)`.
@@ -297,6 +299,17 @@ output. Never claim tests pass without running them.
   `--dangerously-skip-permissions`, `--allowedTools` or
   `bypassPermissions`. If a plan needs more, Claude must report the step as
   blocked; do not widen permissions.
+- In a workspace without a package.json, the executor creates a minimal one
+  that states the module type (no dependencies, `"test": "node --test"`).
+  The workspace sits inside this repository, whose package.json declares
+  `"type": "module"`, so generated code must not inherit it. A unit test
+  checks that the suggested manifest passes `inspectPackageScripts`.
+- External systems (PIM, CRM, ERP, login, payment, email) never exist. The
+  executor builds a labelled local stand-in with fictional data and reports
+  it in `ExecutionReport.standIns`. The factory carries the list into
+  `ExecutionResult.standIns`, and the ticket report lists each stand-in as an
+  outstanding issue. The list is a provider claim: it never changes a status
+  and is never evidence. Other missing dependencies stay blockers.
 - Anything shown from an external process (stderr excerpts, diagnostics)
   goes through `safety/redact.ts` first. Never log prompts, ticket contents
   or environment values.

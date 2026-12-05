@@ -50,6 +50,7 @@ interface Outcome {
   readonly stepReports?: readonly StepReport[];
   readonly files?: ObservedFileChanges;
   readonly blockers?: readonly string[];
+  readonly standIns?: readonly string[];
   readonly diagnostics?: readonly string[];
   readonly error?: ExecutionErrorDetail;
 }
@@ -135,6 +136,7 @@ export async function executePlan(
       stepReports: outcome.stepReports ?? [],
       files: outcome.files ?? NO_CHANGES,
       blockers: outcome.blockers ?? [],
+      ...(outcome.standIns !== undefined && outcome.standIns.length > 0 ? { standIns: outcome.standIns } : {}),
       diagnostics: [...safetyNotes, ...(outcome.diagnostics ?? [])],
       ...(outcome.error ? { error: outcome.error } : {}),
       ...(safety !== undefined ? { safety } : {}),
@@ -298,6 +300,7 @@ export async function executePlan(
     unfinishedSteps: outcome.unfinishedSteps,
     stepReports: validReport.value.steps,
     blockers: validReport.value.blockers,
+    ...(validReport.value.standIns !== undefined ? { standIns: validReport.value.standIns } : {}),
     diagnostics: [...outcome.diagnostics, ...symlinkNotes, ...notes],
     ...(escaped
       ? { error: { code: 'workspace_unsafe' as const, message: 'The run left symbolic links pointing outside the workspace.', retryable: false } }

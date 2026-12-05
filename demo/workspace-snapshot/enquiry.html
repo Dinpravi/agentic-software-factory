@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Send an enquiry to Apex Industrial about our industrial equipment, quotes, support or servicing.">
+  <title>Customer Enquiry | Apex Industrial</title>
+  <link rel="icon" href="assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html#home" aria-label="Apex Industrial home">
+        <img class="brand-logo" src="assets/images/logo.svg" alt="" width="40" height="40">
+        <span class="brand-name">Apex Industrial</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <ul class="nav-list">
+          <li><a href="index.html#home">Home</a></li>
+          <li><a href="index.html#products">Products</a></li>
+          <li><a href="catalogue.html">Catalogue</a></li>
+          <li><a href="enquiry.html" aria-current="page">Enquiry</a></li>
+          <li><a href="leads.html">Leads</a></li>
+          <li><a href="index.html#about">About Us</a></li>
+          <li><a href="index.html#contact">Contact</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="enquiry-intro" class="hero enquiry-hero" aria-labelledby="enquiry-page-heading">
+      <div class="container hero-inner">
+        <p class="eyebrow">Customer Enquiry</p>
+        <h1 id="enquiry-page-heading">Tell us what you need</h1>
+        <p class="hero-text">
+          Ask about our equipment, request a quote or get technical support.
+          Fill in the form below and our sales and support team will get back to you.
+        </p>
+      </div>
+    </section>
+
+    <section id="enquiry" class="section enquiry" aria-labelledby="enquiry-heading">
+      <div class="container">
+        <h2 id="enquiry-heading" class="section-title">Enquiry form</h2>
+        <p class="section-intro">All fields are required.</p>
+
+        <div id="enquiry-success" class="form-success" role="status" tabindex="-1" hidden></div>
+        <div id="enquiry-error-summary" class="form-error-summary" role="alert" tabindex="-1" hidden></div>
+
+        <form id="enquiry-form" class="enquiry-form" novalidate aria-labelledby="enquiry-heading">
+          <div class="form-grid">
+            <div class="control form-field">
+              <label for="fullName">Full name</label>
+              <input id="fullName" name="fullName" type="text" autocomplete="name" required maxlength="100" aria-describedby="fullName-error">
+              <p id="fullName-error" class="field-error" hidden></p>
+            </div>
+
+            <div class="control form-field">
+              <label for="email">Email address</label>
+              <input id="email" name="email" type="email" autocomplete="email" required maxlength="254" aria-describedby="email-error" placeholder="name@example.com">
+              <p id="email-error" class="field-error" hidden></p>
+            </div>
+
+            <div class="control form-field">
+              <label for="phone">Phone number</label>
+              <input id="phone" name="phone" type="tel" autocomplete="tel" required maxlength="30" aria-describedby="phone-hint phone-error" placeholder="+1 555 010 0000">
+              <p id="phone-hint" class="field-hint">7 to 15 digits; spaces, +, - and brackets are allowed.</p>
+              <p id="phone-error" class="field-error" hidden></p>
+            </div>
+
+            <div class="control form-field">
+              <label for="company">Company name</label>
+              <input id="company" name="company" type="text" autocomplete="organization" required maxlength="150" aria-describedby="company-error">
+              <p id="company-error" class="field-error" hidden></p>
+            </div>
+
+            <div class="control form-field form-field-wide">
+              <label for="enquiryType">Enquiry type</label>
+              <select id="enquiryType" name="enquiryType" required aria-describedby="enquiryType-error">
+                <option value="">Select an enquiry type</option>
+              </select>
+              <p id="enquiryType-error" class="field-error" hidden></p>
+            </div>
+
+            <div class="control form-field form-field-wide">
+              <label for="message">Message</label>
+              <textarea id="message" name="message" rows="6" required maxlength="5000" aria-describedby="message-error"></textarea>
+              <p id="message-error" class="field-error" hidden></p>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit">Send enquiry</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>&copy; 2026 Apex Industrial (fictional company). All rights reserved.</p>
+      <p><a href="#main">Back to top</a></p>
+    </div>
+  </footer>
+
+  <script src="js/leads.js"></script>
+  <script src="js/enquiry-page.js"></script>
+</body>
+</html>

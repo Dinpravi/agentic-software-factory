@@ -1,0 +1,72 @@
+Title: Demo 3 – Final Independent CRM Evidence Tests
+
+Context:
+Ticket T-20261205-21e3365a48f9 created tests/leads-evidence.test.js (execution E-20261205-9593293a1c38). Validation V-20261205-22203edf368a was not_verifiable because the test screening refused to run that file: withPageScript() passes a variable path to require() and require.resolve(), and a doc comment in the file contains the word require directly followed by an opening parenthesis ("script with require (no eval)"). The screening reads comments and strings as well as code. This ticket creates a new, independent test file that provides evidence for the same 22 acceptance criteria and passes the current test screening.
+
+Requirements:
+
+New test file:
+- Create one new file, tests/leads-evidence-final.test.js, written fresh for this ticket.
+- Use tests/leads-evidence.test.js only as a reference for test scenarios and expected behaviour; do not modify, rename, replace or delete it.
+- Define all helpers and fakes inside the new file; do not import any other test file.
+- Use node:test and node:assert with the real CRM modules: js/leads.js, js/enquiry-page.js and js/leads-dashboard.js.
+
+Literal-path loading of the page scripts:
+- Load the page scripts only through fixed literal paths written directly inside the require() and require.resolve() calls; never pass a variable, an expression or a joined path to either call. Each literal is the relative path from the tests folder to the script in the js folder, written in the same style used to load js/leads.js.
+- Add a helper resolvePageScript(name) that returns require.resolve with the literal path of js/enquiry-page.js when name is "enquiry-page.js", returns require.resolve with the literal path of js/leads-dashboard.js when name is "leads-dashboard.js", and throws an Error for any other name.
+- Add a helper resetPageScript(name) that deletes the entry for resolvePageScript(name) from require.cache, so the next load runs the real script again against fresh fakes.
+- Add a helper loadPageScript(name) that calls require with the literal path of js/enquiry-page.js when name is "enquiry-page.js", calls require with the literal path of js/leads-dashboard.js when name is "leads-dashboard.js", and throws an Error for any other name.
+- Permit only the two real page scripts js/enquiry-page.js and js/leads-dashboard.js; reject any other script name.
+- A page-test wrapper installs the fake window and document as globals, calls resetPageScript and loadPageScript, runs the test body, then calls resetPageScript and restores the previous globals in a finally block.
+
+Comments and strings:
+- No comment or string in the new file may contain the word require directly followed by an opening parenthesis unless it is a call with a quoted literal path; describe the loader as "through loadPageScript (literal paths)".
+- Do not mention refused calls or APIs anywhere in the new file, including comments and strings: no eval, Function constructor, network APIs, process APIs or computed access to the global object.
+
+Test coverage:
+- Cover every one of the 22 acceptance criteria with at least one genuine test with meaningful assertions on real behaviour.
+- Storage scenarios: empty storage, missing data, corrupted JSON, a non-array stored value, malformed lead records, storage read failures and storage write failures, checking that invalid stored data is never overwritten and that clear failure results are returned.
+- Status update scenarios: a successful update, preservation of the other leads, refusal on invalid storage and a reported write failure.
+- Enquiry page: load and run the real js/enquiry-page.js against a minimal fake browser environment, fill the form with a fully valid enquiry, trigger its real submit handler while existing storage is unreadable or corrupted, and check that a clear, plain-language error is shown, that no technical error details appear, and that storage is unchanged.
+- Dashboard: load and run the real js/leads-dashboard.js against a minimal fake browser environment, trigger its real status change handler while the stored data is valid but saving fails, and check that failure feedback is shown, that the re-rendered status selector shows the saved status again, and that no technical error details appear.
+- End-to-end: through the real CRM module functions, test enquiry submission, lead listing, status updates, search and filtering.
+- Fakes are allowed only for browser APIs (DOM and localStorage); the CRM functions under test must be the real modules.
+
+Evidence declarations:
+- Every test that provides acceptance evidence begins its name with an evidence declaration for this ticket, using this ticket's own ID as supplied by the factory during execution, in the form "[evidence <ticket-id> AC1]" or "[evidence <ticket-id> AC1,AC2]".
+- Never use the ID T-20261205-21e3365a48f9 or any other ticket's ID in the new file.
+- Declare only the criteria that the individual test genuinely verifies.
+
+Acceptance criteria:
+- AC1: Empty storage is distinguished from corrupted or unreadable existing storage.
+- AC2: Missing storage data is treated as an empty list.
+- AC3: Stored data is treated as invalid for write operations when reading storage fails, JSON parsing fails, the stored value is not an array, or an existing lead record is malformed.
+- AC4: Malformed records are not silently discarded during write operations.
+- AC5: The original stored value is preserved whenever storage is invalid.
+- AC6: submitEnquiry does not overwrite existing corrupted or unreadable data.
+- AC7: updateLeadStatus refuses to modify invalid stored data.
+- AC8: A clear failure result is returned when storage cannot safely be read or updated.
+- AC9: Normal first-time submissions succeed when storage is genuinely empty.
+- AC10: All valid existing leads are preserved when adding or updating a lead.
+- AC11: The enquiry page shows a clear, understandable error when an enquiry cannot be saved because existing storage is unreadable or corrupted.
+- AC12: The dashboard shows failure feedback when a status update cannot be saved, and resets the status selector.
+- AC13: Messages shown to users do not expose technical errors or stack traces.
+- AC14: A first-time submission succeeds.
+- AC15: A submission succeeds while preserving valid existing leads.
+- AC16: Corrupted JSON in storage is not overwritten.
+- AC17: A non-array stored value is not overwritten.
+- AC18: Malformed lead records are not silently discarded during writes.
+- AC19: Storage read failures do not overwrite data.
+- AC20: Status updates refuse invalid storage.
+- AC21: Storage write failures are reported.
+- AC22: Existing CRM functionality keeps working: submission, listing, status updates, search and filtering.
+
+Constraints:
+- Create only tests/leads-evidence-final.test.js; leave every other file unchanged, including tests/leads-evidence.test.js, tests/leads.test.js and the catalogue and landing-page tests.
+- Do not modify CRM application source files, HTML or CSS.
+- Keep all changes confined to tests/leads-evidence-final.test.js; leave every other repository file, configuration file and package metadata unchanged.
+- The new file must pass the current test screening exactly as it stands today.
+- Do not introduce external dependencies.
+- Keep the acceptance criteria exactly as written: do not invent additional criteria or change their meaning.
+- If a requirement cannot be met through the file tools, report it as blocked instead of changing other files.
+- Do not commit, merge or push changes.

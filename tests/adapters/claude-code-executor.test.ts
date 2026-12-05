@@ -13,7 +13,7 @@ import {
 import type { ProcessOutcome, ProcessRunRequest } from '../../src/adapters/process.js';
 import type { ExecutionRequest } from '../../src/factory/execution/port.js';
 import { parseEvidenceDeclaration } from '../../src/factory/validation/evidence-declaration.js';
-import { ALLOWED_BUILTINS, hazardsIn } from '../../src/factory/validation/test-policy.js';
+import { ALLOWED_BUILTINS, hazardsIn, inspectPackageScripts } from '../../src/factory/validation/test-policy.js';
 import type { ClaudeCodeSettings } from '../../src/types/index.js';
 import { WORKSPACE, makePlan, makeReport } from '../support/execution.js';
 import { makeDraft } from '../support/planner.js';
@@ -178,6 +178,30 @@ describe('Claude Code executor: prompt and schema', () => {
     for (const text of forbidden) {
       expect(hazardsIn(text), text).not.toEqual([]);
     }
+  });
+
+  it('asks for a minimal package.json that fixes the module type when the workspace has none', () => {
+    const rule = EXECUTION_SYSTEM_PROMPT.split('\n').find((line) => line.startsWith('- Module type:')) ?? '';
+    expect(rule).toMatch(/if the workspace has no package\.json at its root/);
+    expect(rule).toMatch(/"type": "commonjs" or "module"/);
+    expect(rule).toMatch(/no dependencies and no other scripts/);
+    expect(rule).toMatch(/If a package\.json already exists, keep it/);
+    // The suggested manifest passes validation's script inspection as a plain Node.js test script.
+    const script = /"test": "([^"]+)"/.exec(rule)?.[1] ?? '';
+    expect(script).toBe('node --test');
+    expect(inspectPackageScripts(JSON.stringify({ name: 'demo', private: true, type: 'commonjs', scripts: { test: script } }))).toMatchObject({ kind: 'node_test', lifecycleScripts: [] });
+  });
+
+  it('asks for labelled local stand-ins for external systems, never real ones, and a standIns list in the report', async () => {
+    expect(EXECUTION_SYSTEM_PROMPT).toMatch(/External systems \(product information system, CRM, ERP, login or single sign-on provider, payment provider/);
+    expect(EXECUTION_SYSTEM_PROMPT).toMatch(/build a small local stand-in inside the workspace/);
+    expect(EXECUTION_SYSTEM_PROMPT).toMatch(/Never connect to, call or configure a real system, a real address or real credentials/);
+    expect(EXECUTION_SYSTEM_PROMPT).toMatch(/"standIns": one entry per local stand-in/);
+    // Other missing dependencies stay blockers.
+    expect(EXECUTION_SYSTEM_PROMPT).toMatch(/Any other dependency the plan names that is not present in the workspace .* is a blocker/);
+    const schema = buildExecutionReportSchema(await makePlan()) as { required: string[]; properties: Record<string, unknown> };
+    expect(schema.required).toContain('standIns');
+    expect(schema.properties.standIns).toEqual({ type: 'array', items: { type: 'string' } });
   });
 
   it('limits report step IDs to the plan\'s steps and statuses to provider statuses', async () => {

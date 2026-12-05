@@ -48,6 +48,12 @@ describe('validateExecutionReport', () => {
     expect(result.ok).toBe(true);
   });
 
+  it('accepts reported local stand-ins, and reports without them', async () => {
+    const plan = await makePlan();
+    expect(validateExecutionReport(makeReport({ standIns: ['ERP: src/erp-stand-in.ts, fixed fictional prices'] }), plan).ok).toBe(true);
+    expect(validateExecutionReport(makeReport({ standIns: [] }), plan).ok).toBe(true);
+  });
+
   it.each([
     ['not an object', 'done'],
     ['unknown key', makeReport({ extra: 1 } as never)],
@@ -61,6 +67,9 @@ describe('validateExecutionReport', () => {
     ['bad change kind', makeReport({ filesChanged: [{ path: 'a', change: 'renamed' }] })],
     ['oversized summary', makeReport({ summary: 'x'.repeat(MAX_REPORT_TEXT_LENGTH + 1) })],
     ['non-string blocker', makeReport({ blockers: [42] })],
+    ['stand-ins not a list', makeReport({ standIns: 'CRM' })],
+    ['empty stand-in', makeReport({ standIns: ['  '] })],
+    ['oversized stand-in', makeReport({ standIns: ['x'.repeat(MAX_REPORT_TEXT_LENGTH + 1)] })],
   ])('rejects %s', async (_label, report) => {
     expect(validateExecutionReport(report, await makePlan()).ok).toBe(false);
   });
@@ -163,6 +172,12 @@ describe('validateExecutionResult (honesty rules)', () => {
 
   it('accepts a consistent completed result', () => {
     expect(validateExecutionResult(result()).ok).toBe(true);
+  });
+
+  it('accepts stand-ins as a list of strings and rejects anything else', () => {
+    expect(validateExecutionResult(result({ standIns: ['CRM: src/crm-stand-in.ts'] })).ok).toBe(true);
+    expect(validateExecutionResult(result({ standIns: [7] })).ok).toBe(false);
+    expect(validateExecutionResult(result({ standIns: 'CRM' })).ok).toBe(false);
   });
 
   it.each([

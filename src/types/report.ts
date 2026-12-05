@@ -79,6 +79,8 @@ export interface ReportExecution {
   readonly blockedSteps: readonly string[];
   /** The provider's own summary: a claim, never evidence. */
   readonly providerSummary?: string;
+  /** Local stand-ins for external systems, as the provider reported them: claims, never evidence. */
+  readonly standIns?: readonly string[];
   readonly error?: { readonly code: string; readonly message: string };
   readonly diagnostics: readonly string[];
   /** Other executions of the ticket, newest first (not covered by this report). */

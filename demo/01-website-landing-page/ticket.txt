@@ -1,0 +1,21 @@
+Build a responsive website landing page for a fictional industrial equipment manufacturer named Apex Industrial.
+
+Requirements:
+
+1. Create a professional homepage with navigation links: Home, Products, About Us and Contact.
+2. Add a hero section with a headline, supporting text and View Products button.
+3. Display three featured industrial products with names, descriptions and placeholder images.
+4. Add an About Us section describing the company's manufacturing capabilities.
+5. Add a Contact section with placeholder email, phone and address.
+6. Make the website responsive for desktop, tablet and mobile.
+7. Use a professional industrial design with accessible colours, readable typography and clear spacing.
+8. Ensure navigation links work and there are no broken assets.
+
+Acceptance criteria:
+
+- AC1: Homepage renders successfully.
+- AC2: All four navigation links work.
+- AC3: Three featured products are displayed.
+- AC4: Layout adapts to mobile and desktop screen sizes.
+- AC5: No broken image assets or obvious rendering errors.
+- AC6: Page uses semantic HTML and accessible labels.

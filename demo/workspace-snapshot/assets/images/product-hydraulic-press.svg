@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="260" viewBox="0 0 400 260" role="img" aria-label="Placeholder: hydraulic press">
+  <rect width="400" height="260" fill="#d2d6dc"/>
+  <rect x="120" y="30" width="160" height="30" rx="4" fill="#2e4155"/>
+  <rect x="130" y="60" width="20" height="140" fill="#2e4155"/>
+  <rect x="250" y="60" width="20" height="140" fill="#2e4155"/>
+  <rect x="185" y="60" width="30" height="50" fill="#9aa5b1"/>
+  <rect x="160" y="110" width="80" height="20" rx="3" fill="#f2b705"/>
+  <rect x="160" y="160" width="80" height="20" rx="3" fill="#1c2a39"/>
+  <rect x="110" y="200" width="180" height="14" fill="#1c2a39"/>
+  <text x="200" y="245" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#1c2a39" text-anchor="middle">Hydraulic Press</text>
+</svg>

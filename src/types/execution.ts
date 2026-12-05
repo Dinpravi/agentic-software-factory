@@ -79,6 +79,12 @@ export interface ExecutionReport {
   readonly filesChanged: readonly FileChangeClaim[];
   /** Anything that stopped the work: missing dependency, prohibited capability, unclear requirement. */
   readonly blockers: readonly string[];
+  /**
+   * Local stand-ins the provider built or used in place of external systems
+   * (CRM, ERP, payment, ...): what each replaces and where it lives. A claim.
+   * Absent in reports from providers that do not describe stand-ins.
+   */
+  readonly standIns?: readonly string[];
 }
 
 export const EXECUTION_ERROR_CODES = [
@@ -151,6 +157,8 @@ export interface ExecutionResult {
   readonly stepReports: readonly StepReport[];
   readonly files: ObservedFileChanges;
   readonly blockers: readonly string[];
+  /** Local stand-ins for external systems, as the provider reported them (a claim). Absent when none were reported. */
+  readonly standIns?: readonly string[];
   /** Discrepancies, warnings and provider notes, for humans. */
   readonly diagnostics: readonly string[];
   readonly error?: ExecutionErrorDetail;

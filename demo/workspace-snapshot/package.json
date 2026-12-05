@@ -1,0 +1,9 @@
+{
+  "name": "apex-industrial-landing-page",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Static responsive landing page for the fictional company Apex Industrial.",
+  "scripts": {
+    "test": "node --test tests/"
+  }
+}

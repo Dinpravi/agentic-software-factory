@@ -1,0 +1,15 @@
+Title: Show customer-specific prices on the product page
+
+Context:
+Sales wants distributors to see their own negotiated prices for products after they log in. Prices come from the ERP system.
+
+Requirements:
+- Add a price block to the product detail page.
+- Logged-in distributors see their customer-specific price; everyone else sees the list price.
+- Prices are read from the ERP system.
+- Show "Price on request" when the ERP has no price for a product.
+
+Acceptance criteria:
+- AC1: A logged-in distributor sees their own price for a product.
+- AC2: A visitor who is not logged in sees the list price.
+- AC3: "Price on request" is shown when no price exists.

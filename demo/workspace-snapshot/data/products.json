@@ -1,0 +1,202 @@
+{
+  "currency": "USD",
+  "products": [
+    {
+      "id": "P-001",
+      "sku": "APX-CNC-0500",
+      "name": "Apex CX-500 CNC Machining Centre",
+      "category": "Machining",
+      "description": "A five-axis machining centre with a rigid cast-iron frame, delivering high-precision milling and drilling for metal components.",
+      "price": 189500.00,
+      "availability": "in_stock",
+      "specifications": {
+        "Axes": "5 (X, Y, Z, A, C)",
+        "Table size": "1000 x 500 mm",
+        "Spindle speed": "12,000 rpm",
+        "Tool magazine": "30 tools",
+        "Positioning accuracy": "±0.005 mm",
+        "Machine weight": "7,800 kg"
+      }
+    },
+    {
+      "id": "P-002",
+      "sku": "APX-HYP-0200",
+      "name": "Apex HP-200 Hydraulic Press",
+      "category": "Metal Forming",
+      "description": "A 200-tonne hydraulic press for forming, stamping and assembly, with programmable stroke control and dual-hand safety operation.",
+      "price": 74900.00,
+      "availability": "low_stock",
+      "specifications": {
+        "Press force": "200 t",
+        "Stroke length": "400 mm",
+        "Bed size": "1200 x 800 mm",
+        "Approach speed": "120 mm/s",
+        "Motor power": "22 kW",
+        "Safety system": "Dual-hand control with light curtain"
+      }
+    },
+    {
+      "id": "P-003",
+      "sku": "APX-CNV-0080",
+      "name": "Apex MC-80 Modular Conveyor System",
+      "category": "Material Handling",
+      "description": "A heavy-duty modular conveyor that can be configured for any plant layout, moving loads of up to 80 kg per metre efficiently.",
+      "price": 12450.00,
+      "availability": "in_stock",
+      "specifications": {
+        "Load capacity": "80 kg/m",
+        "Belt width": "600 mm",
+        "Module length": "2 m",
+        "Belt speed": "0.1 - 1.5 m/s (variable)",
+        "Drive": "1.5 kW geared motor",
+        "Frame material": "Powder-coated steel"
+      }
+    },
+    {
+      "id": "P-004",
+      "sku": "APX-LTH-0350",
+      "name": "Apex TL-350 CNC Turning Lathe",
+      "category": "Machining",
+      "description": "A slant-bed CNC lathe for precise turning of shafts, flanges and bushings, with a 12-station turret and automatic bar feeding.",
+      "price": 96800.00,
+      "availability": "made_to_order",
+      "specifications": {
+        "Maximum turning diameter": "350 mm",
+        "Maximum turning length": "650 mm",
+        "Spindle speed": "4,500 rpm",
+        "Turret stations": "12",
+        "Bar capacity": "65 mm",
+        "Machine weight": "4,200 kg"
+      }
+    },
+    {
+      "id": "P-005",
+      "sku": "APX-WLD-0400",
+      "name": "Apex RW-400 Robotic Welding Cell",
+      "category": "Welding",
+      "description": "A fully enclosed robotic welding cell with a six-axis arm and two-station turntable for continuous MIG welding of steel assemblies.",
+      "price": 142000.00,
+      "availability": "out_of_stock",
+      "specifications": {
+        "Robot axes": "6",
+        "Reach": "1,400 mm",
+        "Payload": "8 kg",
+        "Welding process": "MIG/MAG",
+        "Turntable stations": "2",
+        "Cell footprint": "4.0 x 3.5 m"
+      }
+    },
+    {
+      "id": "P-006",
+      "sku": "APX-MIG-0250",
+      "name": "Apex MW-250 MIG Welding Station",
+      "category": "Welding",
+      "description": "A compact manual MIG welding station for workshops and maintenance teams, with synergic programmes for steel and aluminium.",
+      "price": 4350.00,
+      "availability": "in_stock",
+      "specifications": {
+        "Welding current": "30 - 250 A",
+        "Duty cycle": "60% at 250 A",
+        "Wire diameter": "0.6 - 1.2 mm",
+        "Input voltage": "400 V, 3-phase",
+        "Weight": "68 kg"
+      }
+    },
+    {
+      "id": "P-007",
+      "sku": "APX-CMP-0075",
+      "name": "Apex SC-75 Rotary Screw Compressor",
+      "category": "Power & Air",
+      "description": "An energy-efficient rotary screw air compressor with variable-speed drive, supplying clean compressed air for production tools.",
+      "price": 18900.00,
+      "availability": "in_stock",
+      "specifications": {
+        "Motor power": "75 kW",
+        "Free air delivery": "12.5 m³/min",
+        "Maximum pressure": "10 bar",
+        "Drive": "Variable-speed",
+        "Noise level": "69 dB(A)"
+      }
+    },
+    {
+      "id": "P-008",
+      "sku": "APX-GEN-0150",
+      "name": "Apex DG-150 Industrial Diesel Generator",
+      "category": "Power & Air",
+      "description": "A 150 kVA standby diesel generator in a sound-attenuated enclosure, keeping critical production equipment running during outages.",
+      "price": 38600.00,
+      "availability": "low_stock",
+      "specifications": {
+        "Standby rating": "150 kVA",
+        "Output voltage": "400 V, 3-phase, 50 Hz",
+        "Fuel tank capacity": "300 l",
+        "Runtime at 75% load": "10 h",
+        "Enclosure": "Sound-attenuated, weatherproof"
+      }
+    },
+    {
+      "id": "P-009",
+      "sku": "APX-PBR-0160",
+      "name": "Apex PB-160 CNC Press Brake",
+      "category": "Metal Forming",
+      "description": "A 160-tonne CNC press brake for accurate bending of sheet metal parts, with a four-axis back gauge and touch-screen control.",
+      "price": 68200.00,
+      "availability": "in_stock",
+      "specifications": {
+        "Bending force": "160 t",
+        "Bending length": "3,100 mm",
+        "Back gauge axes": "4",
+        "Ram repeatability": "±0.01 mm",
+        "Controller": "Touch-screen CNC"
+      }
+    },
+    {
+      "id": "P-010",
+      "sku": "APX-FLT-0030",
+      "name": "Apex EF-30 Electric Forklift",
+      "category": "Material Handling",
+      "description": "A battery-electric counterbalance forklift for indoor material handling, offering quiet, emission-free operation across full shifts.",
+      "price": 31750.00,
+      "availability": "out_of_stock",
+      "specifications": {
+        "Load capacity": "3,000 kg",
+        "Lift height": "4,800 mm",
+        "Battery": "80 V lithium-ion",
+        "Travel speed": "17 km/h",
+        "Turning radius": "2,150 mm"
+      }
+    },
+    {
+      "id": "P-011",
+      "sku": "APX-GRD-0600",
+      "name": "Apex SG-600 Surface Grinder",
+      "category": "Machining",
+      "description": "A precision surface grinder with automatic cross-feed for finishing flat components to tight tolerances and fine surface quality.",
+      "price": 42300.00,
+      "availability": "made_to_order",
+      "specifications": {
+        "Table size": "600 x 300 mm",
+        "Grinding wheel": "350 x 40 mm",
+        "Spindle speed": "1,450 rpm",
+        "Cross-feed": "Automatic, 0.1 - 20 mm",
+        "Flatness": "0.002 mm"
+      }
+    },
+    {
+      "id": "P-012",
+      "sku": "APX-LCU-1500",
+      "name": "Apex LC-1500 Fibre Laser Cutter",
+      "category": "Metal Forming",
+      "description": "A high-speed fibre laser cutting system for steel, stainless steel and aluminium sheets, with an automatic pallet changer.",
+      "price": 215000.00,
+      "availability": "in_stock",
+      "specifications": {
+        "Laser power": "6 kW",
+        "Working area": "3,000 x 1,500 mm",
+        "Maximum mild steel thickness": "25 mm",
+        "Positioning speed": "120 m/min",
+        "Pallet changer": "Automatic, 2 pallets"
+      }
+    }
+  ]
+}

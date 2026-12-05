@@ -1,0 +1,45 @@
+Title: Build a Leads & CRM Module for Apex Industrial
+
+Extend the existing Apex Industrial website by implementing a customer enquiry form and a local lead management dashboard.
+
+Requirements
+
+1. Create a customer enquiry page that matches the existing Apex Industrial website design.
+2. Include these form fields: full name, email address, phone number, company name, enquiry type, and message.
+3. Implement client-side validation for all required fields.
+4. Validate email format and phone number.
+5. Display clear validation messages and successful submission feedback.
+6. Save submitted enquiries in browser localStorage so that data persists after refreshing the page.
+7. Create a leads dashboard that displays all submitted enquiries.
+8. Allow users to update lead status using these values: New, Contacted, Qualified, and Closed.
+9. Provide search functionality using customer name, email, or company name.
+10. Provide filtering by lead status.
+11. Display enquiry details, including the original message, in the dashboard.
+12. Make all pages responsive for desktop, tablet, and mobile devices.
+13. Preserve the existing website and product catalogue functionality.
+
+Acceptance Criteria
+
+AC1: Customers can submit enquiries with all required information.
+
+AC2: Invalid or incomplete form submissions are rejected with clear error messages.
+
+AC3: Successfully submitted enquiries are stored in localStorage.
+
+AC4: Submitted enquiries appear in the leads dashboard.
+
+AC5: Lead statuses can be updated and remain updated after refreshing the page.
+
+AC6: Search works using customer name, email, and company name.
+
+AC7: Status filtering displays only matching leads.
+
+AC8: Existing homepage and product catalogue functionality continue working.
+
+Technical Constraints
+
+The module extends the existing HTML, CSS, and JavaScript architecture and follows the existing project structure and coding conventions. Browser localStorage holds the local demonstration data; there is no backend or database, no paid service and no third-party integration, and all demonstration data is fictional. Automated tests cover the new functionality, and unrelated existing functionality stays unchanged. Automated tests must use Node.js built-in test runner and plain JavaScript test files. Test names must explicitly include the relevant acceptance criterion ID, such as AC1 or AC3, so the independent validation engine can map test evidence to acceptance criteria.
+
+Expected Outcome
+
+A working customer enquiry form and local CRM dashboard integrated into the existing Apex Industrial website.

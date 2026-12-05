@@ -68,7 +68,7 @@ function checkStringList(value: unknown, at: string, issues: Issues, max: number
 export function validateExecutionReport(value: unknown, plan: ImplementationPlan): Result<ExecutionReport, readonly ValidationIssue[]> {
   if (!isObject(value)) return { ok: false, error: [{ path: '', message: 'report must be an object' }] };
   const issues: Issues = [];
-  checkKeys(value, ['status', 'summary', 'steps', 'filesChanged', 'blockers'], '', issues);
+  checkKeys(value, ['status', 'summary', 'steps', 'filesChanged', 'blockers', 'standIns'], '', issues);
   if (!oneOf(REPORTED_EXECUTION_STATUSES, value.status)) {
     issues.push({ path: 'status', message: `must be one of ${REPORTED_EXECUTION_STATUSES.join(', ')}` });
   }
@@ -116,6 +116,7 @@ export function validateExecutionReport(value: unknown, plan: ImplementationPlan
     });
   }
   checkStringList(value.blockers, 'blockers', issues, MAX_BLOCKERS, (s) => s.length <= MAX_REPORT_TEXT_LENGTH);
+  if (value.standIns !== undefined) checkStringList(value.standIns, 'standIns', issues, MAX_BLOCKERS, (s) => s.trim() !== '' && s.length <= MAX_REPORT_TEXT_LENGTH);
 
   return issues.length > 0 ? { ok: false, error: issues } : { ok: true, value: value as unknown as ExecutionReport };
 }
@@ -123,7 +124,7 @@ export function validateExecutionReport(value: unknown, plan: ImplementationPlan
 const RESULT_KEYS = [
   'schemaVersion', 'executionId', 'ticketId', 'status', 'provider', 'planGeneratedBy', 'startedAt', 'completedAt',
   'workspace', 'summary', 'completedSteps', 'failedSteps', 'blockedSteps', 'unfinishedSteps', 'stepReports', 'files',
-  'blockers', 'diagnostics', 'error', 'safety', 'usage', 'independentValidation',
+  'blockers', 'standIns', 'diagnostics', 'error', 'safety', 'usage', 'independentValidation',
 ] as const;
 
 const USAGE_KEYS = ['source', 'costUsd', 'inputTokens', 'outputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens', 'numTurns'] as const;
@@ -207,6 +208,7 @@ export function validateExecutionResult(value: unknown): Result<ExecutionResult,
     for (const kind of FILE_CHANGE_KINDS) checkStringList(value.files[kind], `files.${kind}`, issues, Number.MAX_SAFE_INTEGER);
   }
   checkStringList(value.blockers, 'blockers', issues, MAX_BLOCKERS);
+  if (value.standIns !== undefined) checkStringList(value.standIns, 'standIns', issues, MAX_BLOCKERS);
   checkStringList(value.diagnostics, 'diagnostics', issues, Number.MAX_SAFE_INTEGER);
   if (value.error !== undefined) {
     if (!isObject(value.error)) {

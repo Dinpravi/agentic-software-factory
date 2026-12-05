@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Browse the full Apex Industrial product catalogue: search and filter industrial equipment and view technical specifications.">
+  <title>Product Catalogue | Apex Industrial</title>
+  <link rel="icon" href="assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html#home" aria-label="Apex Industrial home">
+        <img class="brand-logo" src="assets/images/logo.svg" alt="" width="40" height="40">
+        <span class="brand-name">Apex Industrial</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <ul class="nav-list">
+          <li><a href="index.html#home">Home</a></li>
+          <li><a href="index.html#products">Products</a></li>
+          <li><a href="catalogue.html" aria-current="page">Catalogue</a></li>
+          <li><a href="enquiry.html">Enquiry</a></li>
+          <li><a href="index.html#about">About Us</a></li>
+          <li><a href="index.html#contact">Contact</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="catalogue-intro" class="hero catalogue-hero" aria-labelledby="catalogue-page-heading">
+      <div class="container hero-inner">
+        <p class="eyebrow">Product Catalogue</p>
+        <h1 id="catalogue-page-heading">Apex Industrial equipment catalogue</h1>
+        <p class="hero-text">
+          Search our full range of industrial equipment by name, SKU or description,
+          filter by category and availability, and open any product to see its
+          complete technical specifications.
+        </p>
+      </div>
+    </section>
+
+    <section id="product-detail" class="section product-detail" aria-labelledby="product-detail-heading" hidden>
+      <div class="container" id="product-detail-content"></div>
+    </section>
+
+    <section id="catalogue" class="section products catalogue" aria-labelledby="catalogue-heading">
+      <div class="container">
+        <h2 id="catalogue-heading" class="section-title">All Products</h2>
+
+        <form id="catalogue-controls" class="catalogue-controls" role="search" aria-label="Search and filter products">
+          <div class="control">
+            <label for="catalogue-search">Search by name, SKU or description</label>
+            <input id="catalogue-search" name="q" type="search" autocomplete="off" placeholder="e.g. APX-CNC-0500 or hydraulic">
+          </div>
+          <div class="control">
+            <label for="category-filter">Category</label>
+            <select id="category-filter" name="category">
+              <option value="">All categories</option>
+            </select>
+          </div>
+          <div class="control">
+            <label for="availability-filter">Availability</label>
+            <select id="availability-filter" name="availability">
+              <option value="">All availability</option>
+            </select>
+          </div>
+          <div class="control control-actions">
+            <button id="catalogue-reset" class="btn btn-secondary" type="button">Reset filters</button>
+          </div>
+        </form>
+
+        <p id="catalogue-status" class="catalogue-status" role="status"></p>
+        <ul id="catalogue-errors" class="catalogue-errors" hidden></ul>
+        <p id="catalogue-count" class="catalogue-count" aria-live="polite"></p>
+        <ul id="catalogue-grid" class="product-grid catalogue-grid"></ul>
+        <p id="catalogue-empty" class="catalogue-empty" hidden>No products match your search and filters.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>&copy; 2026 Apex Industrial (fictional company). All rights reserved.</p>
+      <p><a href="#main">Back to top</a></p>
+    </div>
+  </footer>
+
+  <script src="js/catalogue.js"></script>
+  <script src="js/catalogue-page.js"></script>
+</body>
+</html>
