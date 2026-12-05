@@ -47,6 +47,10 @@ export interface InterpretContext {
   readonly maxOutputBytes: number;
   /** Used only to redact secret values from excerpts. */
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** Wording for messages; defaults describe planning. */
+  readonly activity?: string;
+  readonly outputLabel?: string;
+  readonly timeoutSetting?: string;
 }
 
 const AUTH_FAILURE =
@@ -150,9 +154,9 @@ export function interpretPlanningOutcome(
         ? failure('unavailable', `Claude Code executable "${ctx.executable}" is not executable (EACCES).`, false)
         : failure('process_error', `Claude Code could not be started${outcome.code ? ` (${outcome.code})` : ''}: ${excerpt(outcome.message, ctx.env)}`, false);
     case 'timeout':
-      return failure('timeout', `Claude Code did not finish within ${Math.round(ctx.timeoutMs / 1000)} s and was stopped. Raise FACTORY_CLAUDE_TIMEOUT_MS for large tickets.`, true);
+      return failure('timeout', `Claude Code did not finish within ${Math.round(ctx.timeoutMs / 1000)} s and was stopped. Raise ${ctx.timeoutSetting ?? 'FACTORY_CLAUDE_TIMEOUT_MS'} for large tickets.`, true);
     case 'aborted':
-      return failure('cancelled', 'Planning was cancelled; Claude Code was stopped.', false);
+      return failure('cancelled', `${ctx.activity ?? 'Planning'} was cancelled; Claude Code was stopped.`, false);
     case 'output_limit':
       return failure('invalid_output', `Claude Code produced more than ${ctx.maxOutputBytes} bytes of output and was stopped.`, false);
     case 'exited':
@@ -182,7 +186,7 @@ export function interpretPlanningOutcome(
   }
   const draft = extractDraft(envelope);
   if (draft === undefined) {
-    return failure('invalid_output', 'Claude Code returned no structured plan (missing or malformed JSON).', true);
+    return failure('invalid_output', `Claude Code returned no ${ctx.outputLabel ?? 'structured plan'} (missing or malformed JSON).`, true);
   }
   return { ok: true, draft, envelope };
 }

@@ -42,6 +42,11 @@ export interface PlannerConfig {
   readonly claude: ClaudeCodeSettings;
 }
 
+/** Settings for `factory execute`. The workspace itself is FactoryConfig.workspaceDir. */
+export interface ExecutionConfig {
+  readonly claude: ClaudeCodeSettings;
+}
+
 export interface ConfigIssue {
   readonly key: string;
   readonly message: string;
@@ -71,3 +76,4 @@ export type Result<T, E> =
 
 export * from './ticket.js';
 export * from './plan.js';
+export * from './execution.js';
