@@ -46,14 +46,15 @@ describe('rule-based provider', () => {
   });
 
   it('plans a clear ticket as ready, with one step per requirement and a test step', async () => {
-    const plan = await planFor(makeTicket());
+    const ticket = makeTicket();
+    const plan = await planFor(ticket);
     expect(plan.status).toBe('ready');
     expect(plan.generatedBy).toEqual({ provider: 'rule-based', method: 'rule_based' });
     expect(plan.summary).toBe('Add CSV export');
     expect(plan.steps).toEqual([
       { id: 'S1', description: 'Implement R1: "Export filtered rows"', requirementIds: ['R1'], dependsOn: [] },
       { id: 'S2', description: 'Implement R2: "Use UTF-8"', requirementIds: ['R2'], dependsOn: [] },
-      { id: 'S3', description: 'Add automated tests that check acceptance criteria AC1–AC2.', requirementIds: ['R1', 'R2'], dependsOn: ['S1', 'S2'] },
+      { id: 'S3', description: `Add automated tests that check acceptance criteria AC1–AC2; give each test case that verifies a criterion an evidence declaration in its name (for example "[evidence ${ticket.id} AC1] ..."); a criterion ID alone is not evidence.`, requirementIds: ['R1', 'R2'], dependsOn: ['S1', 'S2'] },
     ]);
     expect(plan.acceptanceCriteria).toEqual([
       { id: 'AC1', description: 'Export filtered rows', requirementIds: ['R1'] },

@@ -42,7 +42,11 @@ src/
               files.ts (language, decoding, malformed output), syntax.ts
               (JSON, HTML structure), test-policy.ts (discovery, static
               screening, package.json script inspection, TAP parsing),
-              acceptance.ts (test evidence -> acceptance criteria), result.ts
+              acceptance.ts (test evidence -> acceptance criteria, only
+              from test files the execution created or modified;
+              currentExecutionTestFiles, regressionIdWarnings,
+              evidenceDeclarationWarnings), evidence-declaration.ts
+              ("[evidence <ticket-id> AC1]" parsing and checks), result.ts
               (status decision, result schema and honesty rules), id.ts
               (V-<date>-<hex> IDs), errors.ts.
     runs/     repository.ts: RunsRepository for runs/ (execution results,
@@ -230,10 +234,23 @@ output. Never claim tests pass without running them.
   Claude's claims are not evidence (`evidence.providerClaimsUsed` is always
   `false`). The validation service alone decides the status from its own
   checks. An acceptance criterion is `passed` only with evidence from executed
-  test cases that name its ID; file existence, syntax or Claude's statements
-  never pass a criterion. `passed` needs every criterion passed and no failed
+  test cases that declare it explicitly for the selected ticket
+  (`[evidence <ticket-id> AC1]` in the test name, parsed by
+  `evidence-declaration.ts`; every listed ID must be one of the plan's
+  criteria). A criterion ID alone in a test name is never evidence, and
+  missing, malformed, ambiguous or other-ticket declarations count for
+  nothing. Never interpret assertions to infer coverage; file existence,
+  syntax or Claude's statements never pass a criterion. `passed` needs every criterion passed and no failed
   check. Each check states its basis: `tested`, `static`, `not_tested` or
-  `not_supported`. Validation must not modify the workspace; it re-observes
+  `not_supported`. Criterion evidence comes only from test files the
+  selected execution created or modified (`scope: "current_execution"`,
+  from the factory-observed `ExecutionResult.files`, corroborated by the
+  record's manifest). Every other test file is a `regression` check: it
+  still runs under the same policy and its failure still fails validation,
+  but it is never evidence, because criterion IDs (`AC1`, ...) repeat
+  across tickets in a shared workspace. Missing or malformed file metadata
+  must never promote a regression test to evidence, and a test result
+  without a scope is never evidence. Validation must not modify the workspace; it re-observes
   the workspace afterwards and fails if anything changed.
 - Reporting (`factory report`) only reads records: no workspace access, no
   processes, no Claude. It reuses the repositories (schema-validated reads),

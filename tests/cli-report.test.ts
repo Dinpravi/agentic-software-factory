@@ -7,7 +7,7 @@ import { FACTORY_ROOT } from './support/execution.js';
 import { fixedClock, sequenceRandom } from './support/fakes.js';
 import { FakeProcessRunner, exited } from './support/process.js';
 import { REPORT_ID, RUNS, reportFixture, validateFixture, type ReportFixture } from './support/reporting.js';
-import { EXEC_ID, tap } from './support/validation.js';
+import { EXEC_ID, ev, tap } from './support/validation.js';
 import { noValidationDeps } from './support/workspace.js';
 
 const SECRET = ['sk', 'ant', 'api03', 'CLIREPORTSECRET12345678'].join('-');
@@ -67,8 +67,8 @@ describe('factory report', () => {
   });
 
   it.each([
-    ['failed validation', 1, { respond: () => exited(tap([['AC1: exports filtered rows', false]]), { exitCode: 1 }) }],
-    ['partial validation', 5, { respond: () => exited(tap([['AC1: exports filtered rows', true]])) }],
+    ['failed validation', 1, { respond: () => exited(tap([[ev('AC1', 'exports filtered rows'), false]]), { exitCode: 1 }) }],
+    ['partial validation', 5, { respond: () => exited(tap([[ev('AC1', 'exports filtered rows'), true]])) }],
     ['no test execution', 6, { runTests: false }],
   ] as const)('exits by overall status: %s -> %i', async (_label, code, options) => {
     const fixture = await reportFixture();

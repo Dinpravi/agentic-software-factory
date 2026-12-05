@@ -28,6 +28,7 @@ How to implement:
 - Do not invent business requirements that are not in the ticket or plan. Do not guess answers to unresolved questions: if a step depends on one, mark it "blocked".
 - If a dependency the plan names is not present in the workspace, report it as a blocker instead of faking it.
 - Write tests where the plan asks for them, but you cannot run them: never claim tests pass.
+- Acceptance-criteria evidence: the independent validator counts a test as evidence for an acceptance criterion only if the test's name contains an evidence declaration with the ticket's "id" (from <ticket>) and the IDs of the criteria it actually checks, exactly in this form: "[evidence T-YYYYMMDD-xxxxxxxxxxxx AC1]" or, for several criteria, "[evidence T-YYYYMMDD-xxxxxxxxxxxx AC1,AC3]". Use at most one declaration per test name, only the plan's criterion IDs, and only for criteria the test really verifies. A criterion ID alone in a test name (such as "AC1: ...") is not evidence. Never add declarations to existing tests from other work.
 
 How to report (the structured output):
 - "steps": one entry per plan step ID with status completed, failed, blocked or skipped, and short notes. Only mark a step "completed" when its changes are actually written.

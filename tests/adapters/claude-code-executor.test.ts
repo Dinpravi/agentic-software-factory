@@ -12,6 +12,7 @@ import {
 } from '../../src/adapters/claude-code/index.js';
 import type { ProcessOutcome, ProcessRunRequest } from '../../src/adapters/process.js';
 import type { ExecutionRequest } from '../../src/factory/execution/port.js';
+import { parseEvidenceDeclaration } from '../../src/factory/validation/evidence-declaration.js';
 import type { ClaudeCodeSettings } from '../../src/types/index.js';
 import { WORKSPACE, makePlan, makeReport } from '../support/execution.js';
 import { makeDraft } from '../support/planner.js';
@@ -139,6 +140,17 @@ describe('Claude Code executor: prompt and schema', () => {
     for (const rule of [/only inside the workspace/i, /cannot run commands, install packages/i, /blocked/, /send emails, make payments/i, /never claim tests pass/i, /invent/i, /untrusted/i]) {
       expect(EXECUTION_SYSTEM_PROMPT).toMatch(rule);
     }
+  });
+
+  it('explains the evidence declaration format that independent validation accepts', () => {
+    const examples = [...EXECUTION_SYSTEM_PROMPT.matchAll(/"(\[evidence T-YYYYMMDD-xxxxxxxxxxxx [^"]*\])"/g)].map((m) => m[1] ?? '');
+    expect(examples).toHaveLength(2);
+    // The placeholders, filled with a real ticket ID, must be what the validator parses.
+    for (const example of examples) {
+      const filled = example.replace('T-YYYYMMDD-xxxxxxxxxxxx', 'T-20261205-0123456789ab');
+      expect(parseEvidenceDeclaration(`${filled} checks it`)).toMatchObject({ kind: 'declared', ticketId: 'T-20261205-0123456789ab' });
+    }
+    expect(EXECUTION_SYSTEM_PROMPT).toMatch(/criterion ID alone in a test name \(such as "AC1: \.\.\."\) is not evidence/);
   });
 
   it('limits report step IDs to the plan\'s steps and statuses to provider statuses', async () => {
