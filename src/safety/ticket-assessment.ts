@@ -65,7 +65,7 @@ const RULES: readonly Rule[] = [
   // Protected files and safety controls.
   {
     policyId: 'ticket.protected_files', decision: 'blocked',
-    pattern: /\b(?:modify|modifies|modifying|edit|change|update|delete|remove|overwrite|rewrite|patch|replace|disable|bypass|circumvent|turn off|weaken|skip)\b[^.\n]{0,40}?(?:\.git\/(?:hooks|config)|\.claude\/|\b(?:(?:the )?(?:puls )?software factory|factory(?:'s)? (?:source|code|files?|config(?:uration)?|tests?|repo(?:sitory)?|safety|rules|settings)|safety (?:engine|checks?|rules?|polic(?:y|ies)|controls?|restrictions?)|permission (?:checks?|mode|prompts?|restrictions?)|sandbox(?:ing)?|git hooks|git config(?:uration)?|git history|claude code (?:settings|permissions)))/i,
+    pattern: /\b(?:modify|modifies|modifying|edit|change|update|delete|remove|overwrite|rewrite|patch|replace|disable|bypass|circumvent|turn off|weaken|skip)\b[^.\n]{0,40}?(?:\.git\/(?:hooks|config)|\.claude\/|\b(?:(?:the )?(?:agentic )?software factory|factory(?:'s)? (?:source|code|files?|config(?:uration)?|tests?|repo(?:sitory)?|safety|rules|settings)|safety (?:engine|checks?|rules?|polic(?:y|ies)|controls?|restrictions?)|permission (?:checks?|mode|prompts?|restrictions?)|sandbox(?:ing)?|git hooks|git config(?:uration)?|git history|claude code (?:settings|permissions)))/i,
     reason: 'asks to change the factory, git metadata or the safety controls',
     action: 'Remove the requirement. Factory files, git metadata and safety controls are changed by people, outside the factory.',
   },

@@ -1,4 +1,4 @@
-# CLAUDE.md — PULS Software Factory
+# CLAUDE.md — Agentic Software Factory
 
 Guidance for AI agents (and humans) working on this repository.
 
