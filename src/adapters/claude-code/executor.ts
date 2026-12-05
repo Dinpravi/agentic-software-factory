@@ -8,6 +8,7 @@ import {
   DEFAULT_MAX_OUTPUT_BYTES,
   checkClaudeAvailability,
   outcomeDiagnostics,
+  refuseUnsafeArgs,
   type ClaudeDiagnostics,
 } from './provider.js';
 import type { ClaudeFailure, InterpretContext } from './response.js';
@@ -93,9 +94,12 @@ export function createClaudeCodeExecutor(options: ClaudeCodeExecutorOptions): Ex
         cliVersion = version.version;
       }
 
+      const args = buildExecutorArgs(settings, buildExecutionReportSchema(request.plan));
+      const refused = refuseUnsafeArgs('execution', args);
+      if (refused !== undefined) return fail(refused);
       const outcome = await runner.run({
         command: settings.executable,
-        args: buildExecutorArgs(settings, buildExecutionReportSchema(request.plan)),
+        args,
         stdin: buildExecutionPrompt(request.ticket, request.plan, workspaceDir),
         cwd: workspaceDir,
         env,

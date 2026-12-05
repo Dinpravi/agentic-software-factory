@@ -1,4 +1,5 @@
 import type { PlannerPort } from '../../factory/planner/port.js';
+import { checkClaudeArgs } from '../../safety/claude.js';
 import type { ClaudeCodeSettings, PlanDraft } from '../../types/index.js';
 import type { ProcessOutcome, ProcessRunnerPort } from '../process.js';
 import { PLANNING_SYSTEM_PROMPT, buildPlanDraftSchema, buildPlanningPrompt } from './prompt.js';
@@ -83,6 +84,17 @@ export function buildClaudeArgs(settings: ClaudeCodeSettings, schema: unknown): 
   ];
 }
 
+/**
+ * Checks Claude Code arguments against the central permission policy
+ * (src/safety/claude.ts) right before the CLI is started. Returns a failure
+ * when they break it, so a coding mistake can never widen permissions.
+ */
+export function refuseUnsafeArgs(role: 'version' | 'planning' | 'execution', args: readonly string[]): ClaudeFailure | undefined {
+  const decision = checkClaudeArgs(role, args);
+  if (decision.decision === 'allowed') return undefined;
+  return { kind: 'process_error', message: `Refusing to start Claude Code (${decision.policyId}): ${decision.reason}`, retryable: false };
+}
+
 /** Shared by the planner and the executor: runs `claude --version` once and reports it. */
 export async function checkClaudeAvailability(options: {
   readonly settings: ClaudeCodeSettings;
@@ -94,9 +106,12 @@ export async function checkClaudeAvailability(options: {
   readonly signal?: AbortSignal;
 }): Promise<{ ok: true; version: string } | { ok: false; error: ClaudeFailure }> {
   const { settings, runner, cwd, env, ctx, signal } = options;
+  const args = ['--version'];
+  const policy = refuseUnsafeArgs('version', args);
+  if (policy !== undefined) return { ok: false, error: policy };
   const outcome = await runner.run({
     command: settings.executable,
-    args: ['--version'],
+    args,
     cwd,
     env,
     timeoutMs: Math.min(VERSION_TIMEOUT_MS, settings.timeoutMs),
@@ -151,9 +166,12 @@ export function createClaudeCodePlanner(options: ClaudeCodePlannerOptions): Plan
         cliVersion = version.version;
       }
 
+      const args = buildClaudeArgs(settings, buildPlanDraftSchema(request.ticket, request.platformAreas));
+      const refused = refuseUnsafeArgs('planning', args);
+      if (refused !== undefined) return fail(refused);
       const outcome = await runner.run({
         command: settings.executable,
-        args: buildClaudeArgs(settings, buildPlanDraftSchema(request.ticket, request.platformAreas)),
+        args,
         stdin: buildPlanningPrompt(request.ticket, request.platformAreas),
         cwd,
         env,

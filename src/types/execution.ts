@@ -4,6 +4,7 @@
  */
 
 import type { ImplementationPlan } from './plan.js';
+import type { ExecutionSafety } from './safety.js';
 
 /** Version of the execution result JSON shape. Bump on breaking changes. */
 export const EXECUTION_SCHEMA_VERSION = 1;
@@ -87,6 +88,9 @@ export const EXECUTION_ERROR_CODES = [
   'provider_failed',
   'invalid_result',
   'factory_modified',
+  'workspace_metadata_modified',
+  'safety_blocked',
+  'safety_review_required',
   'unexpected_error',
 ] as const;
 export type ExecutionErrorCode = (typeof EXECUTION_ERROR_CODES)[number];
@@ -135,6 +139,12 @@ export interface ExecutionResult {
   /** Discrepancies, warnings and provider notes, for humans. */
   readonly diagnostics: readonly string[];
   readonly error?: ExecutionErrorDetail;
+  /**
+   * The Safety Engine's assessment of the ticket and plan, made before the
+   * workspace was touched. Absent in results saved before the Safety Engine
+   * existed, and when the plan needed clarification (nothing was assessed).
+   */
+  readonly safety?: ExecutionSafety;
   /**
    * Always "not_performed" here. A completed execution only means the
    * provider's claims matched observed file changes; whether the code is

@@ -1,8 +1,11 @@
 import type { ClockPort } from '../../adapters/clock.js';
+import { defaultSafetyEngine, type SafetyEngine } from '../../safety/engine.js';
+import { formatFinding } from '../../safety/policy.js';
 import {
   EXECUTION_SCHEMA_VERSION,
   type ExecutionErrorDetail,
   type ExecutionResult,
+  type ExecutionSafety,
   type ExecutionStatus,
   type FactoryConfig,
   type ObservedFileChanges,
@@ -20,10 +23,18 @@ export interface ExecutionDeps extends WorkspaceDeps {
   readonly executor: ExecutionPort;
   readonly clock: ClockPort;
   readonly generateId: () => string;
+  /** The Safety Engine; defaults to the central policy. Injected in tests. */
+  readonly safety?: SafetyEngine;
 }
 
 export interface ExecuteOptions {
   readonly signal?: AbortSignal;
+  /**
+   * Proceed when the safety assessment is "requires_review": a person has
+   * reviewed the findings (factory execute --accept-review). Never
+   * overrides "blocked".
+   */
+  readonly acceptReview?: boolean;
 }
 
 /** Everything that can vary between outcomes; the rest is filled in by `finish`. */
@@ -53,11 +64,15 @@ function errorText(error: unknown): string {
  *
  * 1. Validates the ticket and plan. A plan that is not "ready" is answered
  *    with `needs_clarification`; nothing runs.
- * 2. Prepares the workspace: canonical path, separation from the factory,
- *    no escaping symlinks or credential files, then fingerprints it.
- * 3. Runs the execution provider, confined to that workspace.
- * 4. Fingerprints again and reconciles the provider's report with the
- *    observed changes. Any change to protected factory files fails the run.
+ * 2. Asks the Safety Engine to assess the ticket and plan. "blocked" stops
+ *    here; so does "requires_review" unless `acceptReview` is set. Nothing
+ *    has touched the workspace at this point.
+ * 3. Prepares the workspace: canonical path, separation from the factory,
+ *    no escaping symlinks, credential files or secrets, then fingerprints it.
+ * 4. Runs the execution provider, confined to that workspace.
+ * 5. Fingerprints again and reconciles the provider's report with the
+ *    observed changes. Any change to protected factory files, or to the
+ *    workspace's git metadata or Claude settings, fails the run.
  *
  * Every runtime outcome is an ExecutionResult with a status. Only invalid
  * input (or a bug) returns an error. A "completed" result is not proof that
@@ -74,6 +89,8 @@ export async function executePlan(
   const { ticket, plan } = checked.value;
   const executionId = deps.generateId();
   const startedAt = deps.clock.now().toISOString();
+  let safety: ExecutionSafety | undefined;
+  const safetyNotes: string[] = [];
 
   const finish = (outcome: Outcome): Result<ExecutionResult, ExecutionError> => {
     const completedAt = deps.clock.now().toISOString();
@@ -95,8 +112,9 @@ export async function executePlan(
       stepReports: outcome.stepReports ?? [],
       files: outcome.files ?? NO_CHANGES,
       blockers: outcome.blockers ?? [],
-      diagnostics: outcome.diagnostics ?? [],
+      diagnostics: [...safetyNotes, ...(outcome.diagnostics ?? [])],
       ...(outcome.error ? { error: outcome.error } : {}),
+      ...(safety !== undefined ? { safety } : {}),
       independentValidation: 'not_performed',
     };
     const valid = validateExecutionResult(result);
@@ -115,6 +133,33 @@ export async function executePlan(
   }
   if (options.signal?.aborted) {
     return finish({ status: 'cancelled', diagnostics: ['Cancelled before execution started.'] });
+  }
+
+  // Safety gate: before anything touches the workspace.
+  try {
+    const assessment = (deps.safety ?? defaultSafetyEngine).assessTicket(ticket, plan);
+    const reviewAccepted = assessment.decision === 'requires_review' && options.acceptReview === true;
+    safety = { ...assessment, reviewAccepted };
+    const findings = assessment.findings.map(formatFinding);
+    if (assessment.decision === 'blocked') {
+      return finish({
+        status: 'blocked',
+        error: { code: 'safety_blocked', message: `The safety assessment blocked this ticket: ${assessment.summary}`, retryable: false },
+        diagnostics: [...findings, 'Nothing was executed.'],
+      });
+    }
+    if (assessment.decision === 'requires_review' && !reviewAccepted) {
+      return finish({
+        status: 'blocked',
+        error: { code: 'safety_review_required', message: `The ticket needs human review before execution: ${assessment.summary}`, retryable: false },
+        diagnostics: [...findings, 'Nothing was executed.'],
+      });
+    }
+    if (reviewAccepted) {
+      safetyNotes.push(`Safety review accepted explicitly (--accept-review) for ${assessment.findings.length} finding(s):`, ...findings);
+    }
+  } catch (error) {
+    return finish({ status: 'failed', error: { code: 'unexpected_error', message: `The safety assessment failed: ${errorText(error)}`, retryable: false }, diagnostics: ['Nothing was executed.'] });
   }
 
   let prepared: PreparedWorkspace;
@@ -162,6 +207,14 @@ export async function executePlan(
       status: 'failed',
       error: { code: 'factory_modified', message: `Protected factory files changed during execution: ${observation.factoryChanges.slice(0, 10).join(', ')}.`, retryable: false },
       diagnostics: ['Factory files must never change during execution. Inspect them (git status) before continuing.'],
+    });
+  }
+  if (observation.metadataChanges.length > 0) {
+    return finish({
+      ...base,
+      status: 'failed',
+      error: { code: 'workspace_metadata_modified', message: `Protected workspace metadata changed during execution: ${observation.metadataChanges.slice(0, 10).join(', ')}.`, retryable: false },
+      diagnostics: ["The workspace's git metadata and Claude settings must never change during execution. Inspect them before continuing."],
     });
   }
   if (observation.problem) return finish({ ...base, status: 'failed', error: observation.problem });

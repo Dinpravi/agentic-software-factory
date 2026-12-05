@@ -3,31 +3,14 @@ import type { FileSystemPort } from '../../adapters/filesystem.js';
 import { fsErrorCode } from '../../adapters/fs-errors.js';
 import type { SnapshotOptions, WorkspaceInspectorPort, WorkspaceSnapshot } from '../../adapters/workspace.js';
 import { isPathInside } from '../../safety/paths.js';
-import { isSensitiveFileName } from '../../safety/sensitive-files.js';
+import { FORBIDDEN_WORKSPACE_LOCATIONS, PROTECTED_FACTORY_PATHS, PROTECTED_WORKSPACE_PATHS } from '../../safety/policy.js';
+import { describeSecrets, findSecretsInText } from '../../safety/secrets.js';
+import { isSensitivePath } from '../../safety/sensitive-files.js';
 import type { ExecutionErrorDetail, FactoryConfig, ObservedFileChanges, Result } from '../../types/index.js';
+import type { WorkspaceReaderPort } from '../validation/port.js';
 
-/** Directories of the factory the workspace must never be, or lie inside. */
-export const FORBIDDEN_WORKSPACE_LOCATIONS = ['src', 'tests', 'dist', 'node_modules', '.git', '.claude'] as const;
-
-/**
- * Factory files fingerprinted before and after execution. Any change to them
- * fails the run, as a last line of defence behind the provider's own limits.
- */
-export const PROTECTED_FACTORY_PATHS = [
-  'src',
-  'tests',
-  'package.json',
-  'package-lock.json',
-  'CLAUDE.md',
-  'README.md',
-  'tsconfig.json',
-  'tsconfig.build.json',
-  'vitest.config.ts',
-  '.gitignore',
-  '.env',
-  '.env.example',
-  '.claude',
-] as const;
+// The protected locations are defined by the central safety policy; re-exported for existing importers.
+export { FORBIDDEN_WORKSPACE_LOCATIONS, PROTECTED_FACTORY_PATHS, PROTECTED_WORKSPACE_PATHS };
 
 /** Limits for workspace snapshots. `.git` and `node_modules` are not compared file by file. */
 export const WORKSPACE_SNAPSHOT_OPTIONS: SnapshotOptions = {
@@ -44,9 +27,26 @@ const FACTORY_SNAPSHOT_OPTIONS: SnapshotOptions = {
   maxTotalHashBytes: 512 * 1024 * 1024,
 };
 
+/** Git metadata and Claude settings inside the workspace (see PROTECTED_WORKSPACE_PATHS). */
+const METADATA_SNAPSHOT_OPTIONS: SnapshotOptions = {
+  include: PROTECTED_WORKSPACE_PATHS,
+  maxFiles: 5_000,
+  maxFileHashBytes: 5 * 1024 * 1024,
+  maxTotalHashBytes: 64 * 1024 * 1024,
+};
+
+/** Limits for scanning workspace file contents for secrets. */
+export const SECRET_SCAN_LIMITS = { maxFileBytes: 1024 * 1024, maxFiles: 5_000 } as const;
+
 export interface WorkspaceDeps {
   readonly inspector: WorkspaceInspectorPort;
   readonly fs: FileSystemPort;
+  /**
+   * Reads file contents without following symlinks. When present, the
+   * workspace is also scanned for secrets by content (private keys,
+   * tokens), not only by file name.
+   */
+  readonly reader?: WorkspaceReaderPort;
 }
 
 export interface PreparedWorkspace {
@@ -56,6 +56,8 @@ export interface PreparedWorkspace {
   readonly factoryRoot: string;
   readonly before: WorkspaceSnapshot;
   readonly factoryBefore: WorkspaceSnapshot;
+  /** Git metadata and Claude settings inside the workspace, before the run. */
+  readonly metadataBefore: WorkspaceSnapshot;
 }
 
 function problem(code: ExecutionErrorDetail['code'], message: string): { ok: false; error: ExecutionErrorDetail } {
@@ -81,8 +83,30 @@ export function findEscapingSymlinks(snapshot: WorkspaceSnapshot, root: string):
   return out;
 }
 
+/** Paths that look like credential files, by name or location (.env, keys, .ssh/, .aws/, ...). */
 export function findSensitiveFiles(snapshot: WorkspaceSnapshot): string[] {
-  return [...snapshot.entries.keys()].filter((rel) => isSensitiveFileName(path.posix.basename(rel)));
+  return [...snapshot.entries.keys()].filter((rel) => isSensitivePath(rel));
+}
+
+const decoder = new TextDecoder('utf-8');
+
+/**
+ * Files whose contents contain a recognisable secret, with the kinds found
+ * (never the values). Binary files, files over the size limit and anything
+ * the reader refuses are skipped; at most SECRET_SCAN_LIMITS.maxFiles are read.
+ */
+export function findFilesWithSecrets(snapshot: WorkspaceSnapshot, root: string, reader: WorkspaceReaderPort): string[] {
+  const found: string[] = [];
+  let scanned = 0;
+  for (const [rel, entry] of snapshot.entries) {
+    if (entry.kind !== 'file' || entry.size > SECRET_SCAN_LIMITS.maxFileBytes) continue;
+    if (++scanned > SECRET_SCAN_LIMITS.maxFiles) break;
+    const read = reader.read(root, rel, SECRET_SCAN_LIMITS.maxFileBytes);
+    if (!read.ok || read.value.bytes.subarray(0, 8000).includes(0)) continue;
+    const secrets = findSecretsInText(decoder.decode(read.value.bytes));
+    if (secrets.length > 0) found.push(`${rel} (${describeSecrets(secrets)})`);
+  }
+  return found;
 }
 
 function snapshotProblem(what: string, error: { code: string; message: string; fsCode?: string }) {
@@ -101,10 +125,13 @@ function snapshotProblem(what: string, error: { code: string; message: string; f
  *    overlap the tickets or runs directories.
  * 3. Usability: it must be an existing, writable directory.
  * 4. Contents: no symlink may point outside it, and no credential files
- *    (.env, keys, ...) may be present, since the provider can read files.
+ *    (.env, keys, .ssh/, .aws/, ...) may be present, since the provider can
+ *    read files. With a reader, file contents are also scanned for secrets
+ *    (private keys, tokens), so detection does not rely on names alone.
  *
- * It also fingerprints the workspace and the protected factory files, so
- * changes can be observed afterwards.
+ * It also fingerprints the workspace, the protected factory files and the
+ * workspace's git metadata and Claude settings, so changes can be observed
+ * afterwards. The rules come from the central safety policy (src/safety).
  */
 export function prepareWorkspace(config: FactoryConfig, deps: WorkspaceDeps): Result<PreparedWorkspace, ExecutionErrorDetail> {
   const { inspector, fs } = deps;
@@ -146,11 +173,19 @@ export function prepareWorkspace(config: FactoryConfig, deps: WorkspaceDeps): Re
   if (sensitive.length > 0) {
     return problem('workspace_unsafe', `The workspace contains files that may hold credentials: ${sensitive.slice(0, 5).join(', ')}. Move them out of the workspace before executing.`);
   }
+  if (deps.reader !== undefined) {
+    const secrets = findFilesWithSecrets(before.value, root, deps.reader);
+    if (secrets.length > 0) {
+      return problem('workspace_unsafe', `The workspace contains files with what look like secrets: ${secrets.slice(0, 5).join(', ')}. Values are not shown. Remove the secrets (use placeholders) before continuing.`);
+    }
+  }
 
   const factoryBefore = inspector.snapshot(factoryRoot, FACTORY_SNAPSHOT_OPTIONS);
   if (!factoryBefore.ok) return snapshotProblem('factory source', factoryBefore.error);
+  const metadataBefore = inspector.snapshot(root, METADATA_SNAPSHOT_OPTIONS);
+  if (!metadataBefore.ok) return snapshotProblem('workspace git metadata', metadataBefore.error);
 
-  return { ok: true, value: { root, factoryRoot, before: before.value, factoryBefore: factoryBefore.value } };
+  return { ok: true, value: { root, factoryRoot, before: before.value, factoryBefore: factoryBefore.value, metadataBefore: metadataBefore.value } };
 }
 
 function sameEntry(a: unknown, b: unknown): boolean {
@@ -175,6 +210,8 @@ export interface WorkspaceObservation {
   readonly changes: ObservedFileChanges;
   /** Protected factory paths that changed during the run. */
   readonly factoryChanges: readonly string[];
+  /** Workspace git metadata and Claude settings that changed during the run. */
+  readonly metadataChanges: readonly string[];
   /** Symlinks pointing outside the workspace that exist after the run. */
   readonly escapingSymlinks: readonly string[];
   /** Set when the after-snapshot could not be taken. */
@@ -186,17 +223,22 @@ export function observeWorkspace(prepared: PreparedWorkspace, deps: WorkspaceDep
   const none: ObservedFileChanges = { created: [], modified: [], deleted: [] };
   const after = deps.inspector.snapshot(prepared.root, WORKSPACE_SNAPSHOT_OPTIONS);
   const factoryAfter = deps.inspector.snapshot(prepared.factoryRoot, FACTORY_SNAPSHOT_OPTIONS);
-  const factoryChanges = factoryAfter.ok ? (() => {
-    const d = diffSnapshots(prepared.factoryBefore, factoryAfter.value);
+  const metadataAfter = deps.inspector.snapshot(prepared.root, METADATA_SNAPSHOT_OPTIONS);
+  const changed = (before: WorkspaceSnapshot, now: WorkspaceSnapshot) => {
+    const d = diffSnapshots(before, now);
     return [...d.created, ...d.modified, ...d.deleted].sort();
-  })() : [];
+  };
+  const factoryChanges = factoryAfter.ok ? changed(prepared.factoryBefore, factoryAfter.value) : [];
+  // An unreadable metadata snapshot counts as changed: it cannot be shown to be intact.
+  const metadataChanges = metadataAfter.ok ? changed(prepared.metadataBefore, metadataAfter.value) : [...PROTECTED_WORKSPACE_PATHS];
   if (!after.ok) {
     const failed = snapshotProblem('workspace (after execution)', after.error);
-    return { changes: none, factoryChanges, escapingSymlinks: [], problem: failed.error };
+    return { changes: none, factoryChanges, metadataChanges, escapingSymlinks: [], problem: failed.error };
   }
   return {
     changes: diffSnapshots(prepared.before, after.value),
     factoryChanges,
+    metadataChanges,
     escapingSymlinks: findEscapingSymlinks(after.value, prepared.root),
     ...(factoryAfter.ok ? {} : { problem: snapshotProblem('factory source (after execution)', factoryAfter.error).error }),
   };

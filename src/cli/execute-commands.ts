@@ -4,6 +4,8 @@ import { createClaudeCodePlanner, type ClaudeDiagnostics } from '../adapters/cla
 import type { FileSystemPort } from '../adapters/filesystem.js';
 import type { RandomPort } from '../adapters/random.js';
 import type { WorkspaceInspectorPort, WorkspaceSnapshot } from '../adapters/workspace.js';
+import type { WorkspaceReaderPort } from '../factory/validation/port.js';
+import type { SafetyEngine } from '../safety/engine.js';
 import { loadConfig, loadExecutionConfig, loadPlannerConfig, type Env } from '../factory/config.js';
 import {
   WORKSPACE_SNAPSHOT_OPTIONS,
@@ -22,6 +24,10 @@ export interface ExecutionCliDeps {
   readonly inspector: WorkspaceInspectorPort;
   readonly fs: FileSystemPort;
   readonly random: RandomPort;
+  /** Reads workspace files (without following symlinks) to scan them for secrets before execution. */
+  readonly reader?: WorkspaceReaderPort;
+  /** The Safety Engine; defaults to the central policy. */
+  readonly safety?: SafetyEngine;
 }
 
 export interface ExecuteCommandContext {
@@ -40,15 +46,19 @@ export interface ExecuteCommandContext {
 export const EXECUTION_PROVIDERS = ['claude'] as const;
 
 export const EXECUTE_USAGE = `Usage:
-  factory execute <ticket-id> --provider claude [--planner rule-based|claude] [--json]
+  factory execute <ticket-id> --provider claude [--planner rule-based|claude] [--accept-review] [--json]
 
-  --provider   Execution provider (required; only "claude" is available)
-  --planner    Planning provider (default: FACTORY_PLANNER_PROVIDER, else rule-based)
-  --json       Print the execution result as JSON
+  --provider       Execution provider (required; only "claude" is available)
+  --planner        Planning provider (default: FACTORY_PLANNER_PROVIDER, else rule-based)
+  --accept-review  Execute even though the safety assessment needs review: you have
+                   reviewed its findings (see "factory safety <ticket-id>").
+                   Never overrides a "blocked" assessment.
+  --json           Print the execution result as JSON
 
-Plans the ticket, then lets Claude Code implement the plan inside the
-configured workspace (FACTORY_WORKSPACE_DIR) with file tools only. The result
-is saved to the runs directory. A "completed" result is not validation.`;
+Plans the ticket, checks the ticket and plan against the safety policy, then
+lets Claude Code implement the plan inside the configured workspace
+(FACTORY_WORKSPACE_DIR) with file tools only. The result is saved to the runs
+directory. A "completed" result is not validation.`;
 
 /** Exit codes for `factory execute`, one per final status. Usage errors exit 2. */
 export const EXECUTE_EXIT_CODES: Readonly<Record<ExecutionStatus, number>> = {
@@ -67,6 +77,9 @@ export function formatExecutionResult(result: ExecutionResult): string {
     `Workspace: ${result.workspace}`,
     `Started: ${result.startedAt}  Finished: ${result.completedAt}`,
   ];
+  if (result.safety !== undefined) {
+    lines.push(`Safety: ${result.safety.decision}${result.safety.reviewAccepted ? ' (review accepted with --accept-review)' : ''}; ${result.safety.summary}`);
+  }
   if (result.summary !== undefined) lines.push(`Summary (reported by the provider): ${result.summary}`);
   const section = (title: string, items: readonly string[]) => {
     if (items.length === 0) return;
@@ -92,16 +105,19 @@ interface ParsedArgs {
   readonly ticketId: string;
   readonly planner: PlannerProviderName | undefined;
   readonly json: boolean;
+  readonly acceptReview: boolean;
 }
 
 function parseArgs(args: readonly string[]): ParsedArgs | string {
   let provider: string | undefined;
   let planner: string | undefined;
   let json = false;
+  let acceptReview = false;
   const positional: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i] ?? '';
     if (arg === '--json') json = true;
+    else if (arg === '--accept-review') acceptReview = true;
     else if (arg === '--provider' || arg === '--planner') {
       const value = args[++i];
       if (value === undefined) return `${arg} needs a value`;
@@ -120,7 +136,7 @@ function parseArgs(args: readonly string[]): ParsedArgs | string {
   if (planner !== undefined && !(PLANNER_PROVIDERS as readonly string[]).includes(planner)) {
     return `Unknown planner "${planner}" (expected ${PLANNER_PROVIDERS.join(' or ')})`;
   }
-  return { ticketId: positional[0] ?? '', planner: planner as PlannerProviderName | undefined, json };
+  return { ticketId: positional[0] ?? '', planner: planner as PlannerProviderName | undefined, json, acceptReview };
 }
 
 /** Results whose workspace was never prepared: there is nothing worth recording about it. */
@@ -217,7 +233,7 @@ export async function runExecuteCommand(args: readonly string[], ctx: ExecuteCom
   }
 
   // 3. Execute in the configured workspace.
-  if (!parsed.json && plan.status === 'ready') ctx.stderr(`Executing plan for ${plan.ticket.id} in ${config.config.workspaceDir} with Claude Code (file tools only)...`);
+  if (!parsed.json && plan.status === 'ready') ctx.stderr(`Checking the safety policy, then executing the plan for ${plan.ticket.id} in ${config.config.workspaceDir} with Claude Code (file tools only)...`);
   const executor = createClaudeCodeExecutor({
     settings: executionConfig.config.claude,
     runner: ctx.planning.processRunner,
@@ -233,8 +249,10 @@ export async function runExecuteCommand(args: readonly string[], ctx: ExecuteCom
       fs: ctx.execution.fs,
       clock: ctx.planning.clock,
       generateId: createExecutionIdGenerator({ clock: ctx.planning.clock, random: ctx.execution.random }),
+      ...(ctx.execution.reader !== undefined ? { reader: ctx.execution.reader } : {}),
+      ...(ctx.execution.safety !== undefined ? { safety: ctx.execution.safety } : {}),
     },
-    options,
+    { ...options, acceptReview: parsed.acceptReview },
   );
   if (!executed.ok) {
     ctx.stderr(describeExecutionError(executed.error));

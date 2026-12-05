@@ -2,8 +2,10 @@ import path from 'node:path';
 import type { ClockPort } from '../../adapters/clock.js';
 import type { ProcessOutcome } from '../../adapters/process.js';
 import type { WorkspaceSnapshot } from '../../adapters/workspace.js';
+import { defaultSafetyEngine, type SafetyEngine } from '../../safety/engine.js';
+import { REVIEW_WORKSPACE_PATHS } from '../../safety/policy.js';
 import { redactSecrets } from '../../safety/redact.js';
-import { isSensitiveFileName } from '../../safety/sensitive-files.js';
+import { isSensitivePath } from '../../safety/sensitive-files.js';
 import {
   VALIDATION_SCHEMA_VERSION,
   type AcceptanceCriterionResult,
@@ -37,6 +39,8 @@ export interface ValidationDeps extends WorkspaceDeps {
   readonly tests: TestRunnerPort;
   readonly clock: ClockPort;
   readonly generateId: () => string;
+  /** The Safety Engine; defaults to the central policy. Decides file reads and test runs. */
+  readonly safety?: SafetyEngine;
 }
 
 export interface ValidateOptions {
@@ -256,7 +260,7 @@ export async function validateExecution(
     add({ id: 'workspace.accessible', category: 'workspace', status: 'passed', basis: 'static', message: `${root} exists and is an accessible directory.` });
     add({ id: 'workspace.isolation', category: 'workspace', status: 'passed', basis: 'static', message: 'The workspace is separate from the factory source and its tickets and runs directories (canonical paths).' });
     add({ id: 'workspace.symlinks', category: 'workspace', status: 'passed', basis: 'static', message: 'No symbolic link points outside the workspace.' });
-    add({ id: 'workspace.credentials', category: 'workspace', status: 'passed', basis: 'static', message: 'No credential files (.env, keys, ...) are present.' });
+    add({ id: 'workspace.credentials', category: 'workspace', status: 'passed', basis: 'static', message: deps.reader !== undefined ? 'No credential files (.env, keys, .ssh/, ...) and no recognisable secrets in file contents are present.' : 'No credential files (.env, keys, .ssh/, ...) are present.' });
     checkSinceExecution(prepared.before, record.workspaceAfter === null ? null : manifestToSnapshot(record.workspaceAfter), add);
     checkUnexpectedFiles(execution.files.created, prepared.before, add, warnings);
 
@@ -291,10 +295,11 @@ export async function validateExecution(
   // 7. Validation must not have changed anything.
   const after = observeWorkspace(prepared, deps);
   const touched = [...after.changes.created, ...after.changes.modified, ...after.changes.deleted];
-  if (touched.length > 0 || after.factoryChanges.length > 0 || after.problem) {
+  if (touched.length > 0 || after.factoryChanges.length > 0 || after.metadataChanges.length > 0 || after.problem) {
     const what = [
       ...(touched.length > 0 ? [`workspace files changed during validation: ${touched.slice(0, 10).join(', ')}`] : []),
       ...(after.factoryChanges.length > 0 ? [`factory files changed during validation: ${after.factoryChanges.slice(0, 10).join(', ')}`] : []),
+      ...(after.metadataChanges.length > 0 ? [`workspace git metadata changed during validation: ${after.metadataChanges.slice(0, 10).join(', ')}`] : []),
       ...(after.problem ? [after.problem.message] : []),
     ].join('; ');
     add({ id: 'workspace.unchanged-by-validation', category: 'workspace', status: 'failed', basis: 'static', message: what });
@@ -323,7 +328,6 @@ function checkSinceExecution(current: WorkspaceSnapshot, afterExecution: Workspa
   );
 }
 
-const SUSPICIOUS_PREFIXES = ['.github/workflows/', '.husky/', '.git/', '.vscode/tasks.json', '.npmrc', '.yarnrc'];
 
 function checkUnexpectedFiles(created: readonly string[], current: WorkspaceSnapshot, add: (c: ValidationCheck) => void, warnings: string[]): void {
   const problems: string[] = [];
@@ -331,8 +335,8 @@ function checkUnexpectedFiles(created: readonly string[], current: WorkspaceSnap
     const entry = current.entries.get(rel);
     if (entry?.kind === 'symlink') problems.push(`${rel} is a symbolic link`);
     else if (entry?.kind === 'other') problems.push(`${rel} is not a regular file`);
-    if (isSensitiveFileName(path.posix.basename(rel))) problems.push(`${rel} looks like a credential file`);
-    if (SUSPICIOUS_PREFIXES.some((p) => rel === p || rel.startsWith(p))) warnings.push(`The execution created ${rel} (CI, git hook or tool configuration); review it before using the project.`);
+    if (isSensitivePath(rel)) problems.push(`${rel} looks like a credential file`);
+    if (REVIEW_WORKSPACE_PATHS.some((p) => rel === p || rel.startsWith(p))) warnings.push(`The execution created ${rel} (CI, git hook or tool configuration); review it before using the project.`);
     if (entry?.kind === 'file' && entry.size > VALIDATION_LIMITS.maxFileBytes) warnings.push(`The execution created a large file: ${rel} (${entry.size} bytes).`);
   }
   add(
@@ -393,6 +397,12 @@ async function inspectFiles(
       continue;
     }
 
+    const access = (deps.safety ?? defaultSafetyEngine).evaluate({ kind: 'file_access', access: 'read', path: rel });
+    if (access.decision !== 'allowed') {
+      add({ id: `file:${rel}`, category: 'file', status: 'failed', basis: 'static', target: rel, message: `Not read (${access.policyId}): ${access.reason}` });
+      record('problem', 'not_checked', entry.size);
+      continue;
+    }
     const read = deps.reader.read(root, rel, VALIDATION_LIMITS.maxFileBytes);
     if (!read.ok) {
       const tooLarge = read.error.code === 'too_large';
@@ -581,13 +591,15 @@ async function validateTests(
       continue;
     }
     const decision = decideTestRun(file, sources, allPaths);
-    if (!decision.run) {
-      const reason = `Not run: refused by the test policy (${decision.reasons.join('; ')}).`;
+    // The central policy decides: screening refusals block, disabled execution needs review (--run-tests).
+    const verdict = (deps.safety ?? defaultSafetyEngine).evaluate({ kind: 'test_run', file, enabled: runTests, screeningReasons: decision.run ? [] : decision.reasons });
+    if (verdict.decision === 'blocked') {
+      const reason = decision.run ? `Not run: ${verdict.reason}` : `Not run: refused by the test policy (${decision.reasons.join('; ')}).`;
       results.push({ file, status: 'not_run', reason, cases: [] });
       add({ id, category: 'test', status: 'skipped', basis: 'not_tested', target: file, message: reason });
       continue;
     }
-    if (!runTests) {
+    if (verdict.decision !== 'allowed') {
       const reason = 'Not run: test execution is disabled (use --run-tests). The policy screen found no hazard.';
       results.push({ file, status: 'not_run', reason, cases: [] });
       add({ id, category: 'test', status: 'skipped', basis: 'not_tested', target: file, message: reason });
@@ -623,6 +635,7 @@ async function validateTests(
 }
 
 function readText(rel: string, root: string, deps: ValidationDeps): string | null {
+  if ((deps.safety ?? defaultSafetyEngine).evaluate({ kind: 'file_access', access: 'read', path: rel }).decision !== 'allowed') return null;
   const read = deps.reader.read(root, rel, VALIDATION_LIMITS.maxFileBytes);
   return read.ok ? decodeText(read.value.bytes) : null;
 }

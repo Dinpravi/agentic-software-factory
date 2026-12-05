@@ -5,9 +5,10 @@ import {
   type ImplementationPlan,
   type Ticket,
 } from '../../types/index.js';
+import { CLAUDE_EXECUTION_TOOLS } from '../../safety/policy.js';
 
-/** The only tools the executor gets: read, search and edit files. No shell, web, MCP or agents. */
-export const EXECUTION_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep'] as const;
+/** The only tools the executor gets: read, search and edit files. No shell, web, MCP or agents. Defined by the central safety policy. */
+export const EXECUTION_TOOLS = CLAUDE_EXECUTION_TOOLS;
 
 /**
  * Rules appended to Claude Code's default system prompt (which explains its

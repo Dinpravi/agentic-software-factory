@@ -5,6 +5,8 @@ import {
   EXECUTION_STATUSES,
   FILE_CHANGE_KINDS,
   REPORTED_EXECUTION_STATUSES,
+  SAFETY_DECISIONS,
+  SAFETY_POLICY_IDS,
   STEP_OUTCOMES,
   type ExecutionReport,
   type ExecutionResult,
@@ -121,8 +123,42 @@ export function validateExecutionReport(value: unknown, plan: ImplementationPlan
 const RESULT_KEYS = [
   'schemaVersion', 'executionId', 'ticketId', 'status', 'provider', 'planGeneratedBy', 'startedAt', 'completedAt',
   'workspace', 'summary', 'completedSteps', 'failedSteps', 'blockedSteps', 'unfinishedSteps', 'stepReports', 'files',
-  'blockers', 'diagnostics', 'error', 'independentValidation',
+  'blockers', 'diagnostics', 'error', 'safety', 'independentValidation',
 ] as const;
+
+const MAX_SAFETY_FINDINGS = 100;
+
+/** Shape of a recorded safety assessment (ExecutionSafety). */
+function checkSafety(value: unknown, issues: Issues): void {
+  if (!isObject(value)) {
+    issues.push({ path: 'safety', message: 'must be an object when present' });
+    return;
+  }
+  checkKeys(value, ['decision', 'summary', 'findings', 'reviewAccepted'], 'safety', issues);
+  if (!oneOf(SAFETY_DECISIONS, value.decision)) issues.push({ path: 'safety.decision', message: `must be one of ${SAFETY_DECISIONS.join(', ')}` });
+  checkText(value.summary, 'safety.summary', issues);
+  if (typeof value.reviewAccepted !== 'boolean') issues.push({ path: 'safety.reviewAccepted', message: 'must be a boolean' });
+  if (value.reviewAccepted === true && value.decision !== 'requires_review') {
+    issues.push({ path: 'safety.reviewAccepted', message: 'can only be true for a "requires_review" decision' });
+  }
+  if (!Array.isArray(value.findings) || value.findings.length > MAX_SAFETY_FINDINGS) {
+    issues.push({ path: 'safety.findings', message: `must be an array of at most ${MAX_SAFETY_FINDINGS} findings` });
+    return;
+  }
+  value.findings.forEach((finding: unknown, i: number) => {
+    const at = `safety.findings[${i}]`;
+    if (!isObject(finding)) {
+      issues.push({ path: at, message: 'must be an object' });
+      return;
+    }
+    checkKeys(finding, ['policyId', 'decision', 'reason', 'target', 'action'], at, issues);
+    if (!oneOf(SAFETY_POLICY_IDS, finding.policyId)) issues.push({ path: `${at}.policyId`, message: 'must be a known safety policy' });
+    if (!oneOf(SAFETY_DECISIONS, finding.decision)) issues.push({ path: `${at}.decision`, message: `must be one of ${SAFETY_DECISIONS.join(', ')}` });
+    checkText(finding.reason, `${at}.reason`, issues);
+    if (finding.target !== undefined) checkText(finding.target, `${at}.target`, issues);
+    if (finding.action !== undefined) checkText(finding.action, `${at}.action`, issues);
+  });
+}
 
 /** Validates a complete ExecutionResult, for example before printing or storing it. */
 export function validateExecutionResult(value: unknown): Result<ExecutionResult, readonly ValidationIssue[]> {
@@ -166,6 +202,7 @@ export function validateExecutionResult(value: unknown): Result<ExecutionResult,
       }
     }
   }
+  if (value.safety !== undefined) checkSafety(value.safety, issues);
   if (value.independentValidation !== 'not_performed') issues.push({ path: 'independentValidation', message: 'must be "not_performed"' });
 
   // Honesty rules: "completed" needs every step completed and an observed change, and no error.
@@ -179,6 +216,9 @@ export function validateExecutionResult(value: unknown): Result<ExecutionResult,
       return n + (Array.isArray(list) ? list.length : 0);
     }, 0);
     if (changeCount === 0) issues.push({ path: 'status', message: 'cannot be "completed" without observed file changes' });
+    if (isObject(value.safety) && (value.safety.decision === 'blocked' || (value.safety.decision === 'requires_review' && value.safety.reviewAccepted !== true))) {
+      issues.push({ path: 'status', message: 'cannot be "completed" when the safety assessment did not allow execution' });
+    }
   }
   return issues.length > 0 ? { ok: false, error: issues } : { ok: true, value: value as unknown as ExecutionResult };
 }
