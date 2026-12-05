@@ -44,7 +44,18 @@ src/
               (status decision, result schema and honesty rules), id.ts
               (V-<date>-<hex> IDs), errors.ts.
     runs/     repository.ts: RunsRepository for runs/ (execution results,
-              execution records, validation reports; exclusive writes).
+              execution records, validation reports, ticket reports as
+              <RPT-id>.json and .md; exclusive writes). select.ts:
+              selectDefaultExecution (newest execution that changed files),
+              shared by validate and report.
+    reporting/  Reporting engine, read-only and independent of Claude:
+              service.ts (generateTicketReport loads ticket, execution,
+              record/plan, validation; assembleReport combines them, takes
+              the recorded safety decision or asks the SafetyEngine, redacts
+              with safety/redact.ts), status.ts (OVERALL_STATUS_RULES R1-R11,
+              decideOverallStatus), validation.ts (validateTicketReport
+              honesty rules), markdown.ts (renderReportMarkdown, escaping),
+              id.ts (RPT-<date>-<hex> IDs).
   adapters/   Ports (interfaces) plus Node.js implementations:
               filesystem.ts (FileSystemPort for checks, FileStoragePort for
               reading/writing files), clock.ts, random.ts, runtime.ts,
@@ -98,6 +109,9 @@ tests/        Vitest unit tests (`*.test.ts`), mirroring src modules.
               setupValidation, fakeSyntax, fakeTests, tap, validationDeps.
               workspace.ts also has MemoryTree.readerFs() and
               noValidationDeps.
+              reporting.ts: reportFixture (ticket, execution and record in
+              MemoryFileStorage), validateFixture (real validation service,
+              stored result), reportDeps.
   setup/      no-io.ts guard (see conventions).
 workspace/    Runtime: target project checkouts. Git-ignored contents.
 tickets/      Stored tickets, one <id>.json per ticket. The JSON files are
@@ -123,6 +137,8 @@ are injected by `cli`. `types` imports nothing.
 | `node dist/cli/index.js safety <id>` | Assess a ticket against the safety policy (`--policies` lists them) |
 | `npx vitest run tests/safety tests/cli-safety.test.ts` | Run the Safety Engine tests only |
 | `node dist/cli/index.js validate <id> [--run-tests]` | Independently validate the ticket's latest execution that changed files |
+| `node dist/cli/index.js report <id> [--execution <id>] [--format markdown\|json]` | Combine stored records into a ticket report (saved to `runs/`) |
+| `npx vitest run tests/reporting tests/cli-report.test.ts` | Run the reporting tests only |
 
 Run `npm run check` before declaring any change complete, and report its real
 output. Never claim tests pass without running them.
@@ -202,6 +218,20 @@ output. Never claim tests pass without running them.
   check. Each check states its basis: `tested`, `static`, `not_tested` or
   `not_supported`. Validation must not modify the workspace; it re-observes
   the workspace afterwards and fails if anything changed.
+- Reporting (`factory report`) only reads records: no workspace access, no
+  processes, no Claude. It reuses the repositories (schema-validated reads),
+  `selectDefaultExecution`, the Safety Engine and `redactSecrets`; do not
+  copy their logic into `factory/reporting`. The overall status comes only
+  from `decideOverallStatus`, whose precedence (R1-R11) is documented in
+  README "Reporting"; change the table, the README and the tests together.
+  Missing or corrupt records are `unavailable`/`not_validated`/`not_recorded`
+  and never count as success; only R10 yields `completed`, and
+  `validateTicketReport` rejects a `completed` report unless safety is not
+  blocked, execution completed, validation passed and every criterion passed
+  with evidence. Provider claims are shown as claims
+  (`providerClaimsUsedAsEvidence: false`). Cost and tokens are only the
+  provider-reported `ExecutionResult.usage` (sanitised by `sanitizeUsage`);
+  never estimate them.
 - Generated code is untrusted. Tests run only with `--run-tests`, only for
   JavaScript test files that pass the static screen in `test-policy.ts`
   (relative imports and allowed built-ins only, no packages, no network or
@@ -262,7 +292,7 @@ output. Never claim tests pass without running them.
    `safety/paths.resolveWithin` before use. Stored files never overwrite
    existing ones (exclusive create); IDs used as file names must match a
    strict pattern (see `TICKET_ID_PATTERN`, `EXECUTION_ID_PATTERN`,
-   `VALIDATION_ID_PATTERN`). Config
+   `VALIDATION_ID_PATTERN`, `REPORT_ID_PATTERN`). Config
    validation rejects runtime directories that overlap `src/` or contain the
    project root. Claude Code may change files only in the workspace; the
    execution service verifies that afterwards.
@@ -303,3 +333,8 @@ CLI: `factory validate <ticket-id> [--execution <id>] [--run-tests] [--json]`
 exits 0 passed, 1 failed/invalid input, 2 usage, 3 not_verifiable,
 4 blocked (no execution or record), 5 partially_passed, 130 cancelled, and
 saves the report to `runs/<validation-id>.json`.
+
+CLI: `factory report <ticket-id> [--execution <id>] [--format markdown|json]
+[--json]` exits 0 completed, 1 failed/error, 2 usage, 3 needs_clarification,
+4 blocked, 5 partially_completed, 6 not_verifiable, prints the chosen format
+and always saves `runs/<report-id>.json` and `runs/<report-id>.md`.

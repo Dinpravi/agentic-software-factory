@@ -38,6 +38,11 @@ export interface ClaudeResultEnvelope {
   readonly apiErrorStatus: number | undefined;
   readonly costUsd: number | undefined;
   readonly numTurns: number | undefined;
+  /** Token counts from the envelope's `usage` object, when present. */
+  readonly inputTokens: number | undefined;
+  readonly outputTokens: number | undefined;
+  readonly cacheReadInputTokens: number | undefined;
+  readonly cacheCreationInputTokens: number | undefined;
 }
 
 /** Context for turning raw process output into safe messages. */
@@ -77,6 +82,8 @@ function toEnvelope(value: unknown): ClaudeResultEnvelope | undefined {
   const candidate = Array.isArray(value) ? [...value].reverse().find((m) => asObject(m)?.type === 'result') : value;
   const obj = asObject(candidate);
   if (obj?.type !== 'result') return undefined;
+  const usage = asObject(obj.usage);
+  const count = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : undefined);
   return {
     type: 'result',
     subtype: typeof obj.subtype === 'string' ? obj.subtype : undefined,
@@ -86,6 +93,10 @@ function toEnvelope(value: unknown): ClaudeResultEnvelope | undefined {
     apiErrorStatus: typeof obj.api_error_status === 'number' ? obj.api_error_status : undefined,
     costUsd: typeof obj.total_cost_usd === 'number' ? obj.total_cost_usd : undefined,
     numTurns: typeof obj.num_turns === 'number' ? obj.num_turns : undefined,
+    inputTokens: count(usage?.input_tokens),
+    outputTokens: count(usage?.output_tokens),
+    cacheReadInputTokens: count(usage?.cache_read_input_tokens),
+    cacheCreationInputTokens: count(usage?.cache_creation_input_tokens),
   };
 }
 

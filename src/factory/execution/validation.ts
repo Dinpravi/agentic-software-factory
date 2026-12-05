@@ -123,8 +123,27 @@ export function validateExecutionReport(value: unknown, plan: ImplementationPlan
 const RESULT_KEYS = [
   'schemaVersion', 'executionId', 'ticketId', 'status', 'provider', 'planGeneratedBy', 'startedAt', 'completedAt',
   'workspace', 'summary', 'completedSteps', 'failedSteps', 'blockedSteps', 'unfinishedSteps', 'stepReports', 'files',
-  'blockers', 'diagnostics', 'error', 'safety', 'independentValidation',
+  'blockers', 'diagnostics', 'error', 'safety', 'usage', 'independentValidation',
 ] as const;
+
+const USAGE_KEYS = ['source', 'costUsd', 'inputTokens', 'outputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens', 'numTurns'] as const;
+
+/** Shape of provider-reported usage (ExecutionUsage). */
+function checkUsage(value: unknown, issues: Issues): void {
+  if (!isObject(value)) {
+    issues.push({ path: 'usage', message: 'must be an object when present' });
+    return;
+  }
+  checkKeys(value, USAGE_KEYS, 'usage', issues);
+  if (value.source !== 'provider_reported') issues.push({ path: 'usage.source', message: 'must be "provider_reported"' });
+  if (value.costUsd !== undefined && !(typeof value.costUsd === 'number' && Number.isFinite(value.costUsd) && value.costUsd >= 0)) {
+    issues.push({ path: 'usage.costUsd', message: 'must be a non-negative number' });
+  }
+  for (const key of USAGE_KEYS.slice(2)) {
+    const n = value[key];
+    if (n !== undefined && !(typeof n === 'number' && Number.isInteger(n) && n >= 0)) issues.push({ path: `usage.${key}`, message: 'must be a non-negative integer' });
+  }
+}
 
 const MAX_SAFETY_FINDINGS = 100;
 
@@ -203,6 +222,7 @@ export function validateExecutionResult(value: unknown): Result<ExecutionResult,
     }
   }
   if (value.safety !== undefined) checkSafety(value.safety, issues);
+  if (value.usage !== undefined) checkUsage(value.usage, issues);
   if (value.independentValidation !== 'not_performed') issues.push({ path: 'independentValidation', message: 'must be "not_performed"' });
 
   // Honesty rules: "completed" needs every step completed and an observed change, and no error.

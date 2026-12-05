@@ -110,6 +110,21 @@ export interface ObservedFileChanges {
   readonly deleted: readonly string[];
 }
 
+/**
+ * Usage the execution provider reported for its run (Claude Code's result
+ * envelope). Approximate and unverified: the factory records it as reported
+ * and never estimates it. Absent when the provider reported nothing.
+ */
+export interface ExecutionUsage {
+  readonly source: 'provider_reported';
+  readonly costUsd?: number;
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly cacheReadInputTokens?: number;
+  readonly cacheCreationInputTokens?: number;
+  readonly numTurns?: number;
+}
+
 export interface ExecutionResult {
   readonly schemaVersion: typeof EXECUTION_SCHEMA_VERSION;
   /** "E-YYYYMMDD-" followed by 12 hex characters. */
@@ -145,6 +160,8 @@ export interface ExecutionResult {
    * existed, and when the plan needed clarification (nothing was assessed).
    */
   readonly safety?: ExecutionSafety;
+  /** Provider-reported usage and cost of the run, when the provider reported any. */
+  readonly usage?: ExecutionUsage;
   /**
    * Always "not_performed" here. A completed execution only means the
    * provider's claims matched observed file changes; whether the code is
