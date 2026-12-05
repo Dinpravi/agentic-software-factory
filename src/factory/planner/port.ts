@@ -35,8 +35,12 @@ export interface PlannerProviderError {
  *   it validates the draft against the ticket and rejects anything malformed,
  *   so a model provider may return parsed JSON as-is.
  * - Do not decide readiness. The service derives `status` and `clarification`.
- * - Cite ticket requirement IDs ("R1") for steps, acceptance criteria and
- *   dependencies; do not invent business requirements.
+ * - Cite ticket requirement IDs ("R1") for steps and dependencies (at least
+ *   one each); do not invent business requirements. Acceptance criteria:
+ *   when the ticket states its own (`ticket.acceptanceCriteria`), return
+ *   exactly those, with the same IDs and text, each citing the requirements
+ *   it checks or none when no requirement reliably matches. Otherwise derive
+ *   them from requirements, each citing at least one.
  * - Return `{ ok: false }` for expected failures (unavailable, timeout,
  *   refusal). Throwing is tolerated and reported as a provider failure.
  * - Never execute steps, write files or change the project while planning.

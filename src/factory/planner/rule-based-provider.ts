@@ -11,6 +11,7 @@ import type {
   PlatformAreaId,
   PlatformClassification,
   Ticket,
+  TicketAcceptanceCriterion,
   TicketRequirement,
   UnresolvedQuestion,
 } from '../../types/index.js';
@@ -164,6 +165,37 @@ function descriptionLines(ticket: Ticket): string[] {
   return lines;
 }
 
+/** Words too common to link a criterion to a requirement. */
+const LINK_STOPWORDS: ReadonlySet<string> = new Set([
+  'about', 'above', 'after', 'again', 'against', 'also', 'and', 'are', 'been', 'before', 'being', 'below', 'between',
+  'both', 'but', 'can', 'could', 'does', 'done', 'each', 'ensure', 'every', 'from', 'have', 'into', 'is', 'make',
+  'more', 'most', 'must', 'need', 'needs', 'only', 'other', 'should', 'such', 'than', 'that', 'their', 'them', 'then',
+  'there', 'these', 'they', 'this', 'those', 'through', 'under', 'used', 'user', 'users', 'using', 'very', 'when',
+  'where', 'which', 'while', 'will', 'with', 'within', 'without', 'work', 'works', 'would', 'your', 'all', 'any',
+  'add', 'create', 'display', 'displayed', 'show', 'shown', 'shows', 'correctly', 'successfully', 'properly',
+]);
+
+/** Significant words of a text, crudely singularised ("products" -> "product"). */
+function significantWords(text: string): Set<string> {
+  const words = text.toLowerCase().split(/[^a-z0-9]+/);
+  const out = new Set<string>();
+  for (const word of words) {
+    if (word.length < 4 || LINK_STOPWORDS.has(word)) continue;
+    out.add(word.length > 4 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word);
+  }
+  return out;
+}
+
+/**
+ * Requirements a ticket-stated criterion shares a significant word with. A
+ * rule, not an analysis: it can miss links or find weak ones, and a criterion
+ * that shares no word cites no requirement rather than a guessed one.
+ */
+function linkedRequirements(criterion: TicketAcceptanceCriterion, reqs: readonly TicketRequirement[]): string[] {
+  const words = significantWords(criterion.text);
+  return reqs.filter((r) => [...significantWords(r.text)].some((w) => words.has(w))).map((r) => r.id);
+}
+
 function questionsFromTicket(ticket: Ticket): UnresolvedQuestion[] {
   const questions: Array<Omit<UnresolvedQuestion, 'id'>> = [];
   const lines = descriptionLines(ticket);
@@ -188,6 +220,15 @@ function questionsFromTicket(ticket: Ticket): UnresolvedQuestion[] {
         break;
       case 'too_short':
         questions.push({ question: 'Can the ticket be described in more detail? It is too short to plan from.' });
+        break;
+      case 'empty_acceptance_criteria':
+        questions.push({ question: 'What are the acceptance criteria? The ticket has an acceptance criteria section, but it is empty.' });
+        break;
+      case 'acceptance_criterion_ids':
+        questions.push({
+          question: 'Which IDs should the acceptance criteria have? Some are duplicated, malformed or have no text.',
+          ...(reason.lines !== undefined && reason.lines.length > 0 ? { lines: [...reason.lines] } : {}),
+        });
         break;
     }
   }
@@ -217,9 +258,38 @@ export function createRuleBasedPlanner(): PlannerPort {
           },
         });
       }
+      const declared = ticket.acceptanceCriteria?.length ?? 0;
+      if (declared > MAX_PLAN_ITEMS) {
+        return Promise.resolve({
+          ok: false,
+          error: {
+            message: `the ticket has ${declared} acceptance criteria; a plan supports at most ${MAX_PLAN_ITEMS}`,
+            retryable: false,
+          },
+        });
+      }
       return Promise.resolve({ ok: true, value: buildDraft(ticket, platformAreas) });
     },
   };
+}
+
+/** One criterion per leaf requirement (for tickets that state no acceptance criteria of their own). */
+function derivedCriteria(
+  reqs: readonly TicketRequirement[],
+  children: ReadonlyMap<string, readonly TicketRequirement[]>,
+  byId: ReadonlyMap<string, TicketRequirement>,
+): AcceptanceCriterion[] {
+  return reqs
+    .filter((r) => !children.has(r.id))
+    .map((r, i) => {
+      const parent = r.parentId !== undefined ? byId.get(r.parentId) : undefined;
+      const leadIn = parent !== undefined && parent.text.endsWith(':') ? parent : undefined;
+      return {
+        id: `AC${i + 1}`,
+        description: leadIn ? `${leadIn.text} ${r.text}` : r.text,
+        requirementIds: leadIn ? [leadIn.id, r.id] : [r.id],
+      };
+    });
 }
 
 function buildDraft(ticket: Ticket, platformAreas: readonly PlatformAreaDefinition[]): PlanDraft {
@@ -245,26 +315,25 @@ function buildDraft(ticket: Ticket, platformAreas: readonly PlatformAreaDefiniti
       };
     });
 
-  // One criterion per leaf requirement, in the ticket's own words. A leaf under
-  // a lead-in line ("... containing:") keeps the lead-in for context.
-  const acceptanceCriteria: AcceptanceCriterion[] = reqs
-    .filter((r) => !children.has(r.id))
-    .map((r, i) => {
-      const parent = r.parentId !== undefined ? byId.get(r.parentId) : undefined;
-      const leadIn = parent !== undefined && parent.text.endsWith(':') ? parent : undefined;
-      return {
-        id: `AC${i + 1}`,
-        description: leadIn ? `${leadIn.text} ${r.text}` : r.text,
-        requirementIds: leadIn ? [leadIn.id, r.id] : [r.id],
-      };
-    });
+  // The ticket's own acceptance criteria when it states them: same IDs and
+  // text, never one per requirement. Otherwise (older tickets, or tickets
+  // without such a section) one criterion per leaf requirement, in the
+  // ticket's own words. A leaf under a lead-in line ("... containing:") keeps
+  // the lead-in for context.
+  const declared = ticket.acceptanceCriteria;
+  const acceptanceCriteria: AcceptanceCriterion[] = declared !== undefined
+    ? declared.map((c) => ({ id: c.id, description: c.text, requirementIds: linkedRequirements(c, reqs) }))
+    : derivedCriteria(reqs, children, byId);
 
   if (steps.length > 0 && acceptanceCriteria.length > 0) {
-    const last = acceptanceCriteria[acceptanceCriteria.length - 1]?.id ?? '';
+    const cited = [...new Set(acceptanceCriteria.flatMap((c) => c.requirementIds))];
     steps.push({
       id: `S${steps.length + 1}`,
-      description: `Add automated tests that check acceptance criteria AC1${last !== 'AC1' ? `–${last}` : ''}.`,
-      requirementIds: [...new Set(acceptanceCriteria.flatMap((c) => c.requirementIds))],
+      description: declared !== undefined
+        ? `Add automated tests that check the ticket's acceptance criteria ${idList(acceptanceCriteria.map((c) => c.id))}; name each test case after the criterion it checks (for example "${acceptanceCriteria[0]?.id ?? 'AC1'}: ...").`
+        : `Add automated tests that check acceptance criteria AC1${acceptanceCriteria.length > 1 ? `–${acceptanceCriteria[acceptanceCriteria.length - 1]?.id ?? ''}` : ''}.`,
+      // Tests cover the whole ticket when no criterion could be linked to a requirement.
+      requirementIds: cited.length > 0 ? cited : reqs.filter((r) => r.parentId === undefined).map((r) => r.id),
       dependsOn: steps.map((s) => s.id),
     });
   }
@@ -281,6 +350,13 @@ function buildDraft(ticket: Ticket, platformAreas: readonly PlatformAreaDefiniti
     'Requirements are taken exactly as written in the ticket; this plan adds no business requirements.',
     'Steps and estimates come from fixed rules (rule-based provider), not from an analysis of the problem.',
   ];
+  if (declared !== undefined) {
+    assumptions.push(
+      "Acceptance criteria are the ticket's own, with their original IDs and text; none were derived from requirements.",
+      'Links between acceptance criteria and requirements come from shared words (rule-based) and may be incomplete; a criterion without a shared word cites no requirement.',
+    );
+  }
+
   if (platform.areas.length === 0) {
     assumptions.push('No platform area could be identified from the ticket; the plan does not assume one.');
   } else if (platform.areas.some((a) => a.confidence !== 'high')) {

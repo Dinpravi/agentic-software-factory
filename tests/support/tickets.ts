@@ -21,3 +21,21 @@ export function makeTicket(overrides: Partial<Record<keyof Ticket, unknown>> = {
     ...overrides,
   } as Ticket;
 }
+
+/** Regression fixture from Demo 1: separate Requirements and Acceptance criteria sections. */
+export const DEMO_1_TICKET = [
+  'Apex Industrial homepage',
+  '',
+  'Requirements:',
+  '',
+  '1. Create a professional homepage.',
+  '2. Add a hero section.',
+  '3. Display three featured products.',
+  '',
+  'Acceptance criteria:',
+  '',
+  '* AC1: Homepage renders successfully.',
+  '* AC2: Navigation links work.',
+  '* AC3: Three featured products are displayed.',
+  '',
+].join('\n');

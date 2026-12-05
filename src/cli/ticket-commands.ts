@@ -49,6 +49,12 @@ export function formatTicket(ticket: Ticket): string {
       lines.push(`${'  '.repeat(d + 1)}${r.id} (line ${r.line}): ${r.text}`);
     }
   }
+  if (ticket.acceptanceCriteria !== undefined) {
+    lines.push(ticket.acceptanceCriteria.length > 0 ? 'Acceptance criteria:' : 'Acceptance criteria: none listed');
+    for (const c of ticket.acceptanceCriteria) {
+      lines.push(`  ${c.id} (line ${c.line}${c.idSource === 'assigned' ? ', ID assigned' : ''}): ${c.text}`);
+    }
+  }
   if (ticket.clarification.required) {
     lines.push('Needs clarification:');
     for (const reason of ticket.clarification.reasons) {

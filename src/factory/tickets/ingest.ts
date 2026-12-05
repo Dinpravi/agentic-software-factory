@@ -35,6 +35,7 @@ export function createTicket(
     titleSource: parsed.titleSource,
     description: input.value,
     requirements: parsed.requirements,
+    ...(parsed.acceptanceCriteria !== undefined ? { acceptanceCriteria: parsed.acceptanceCriteria } : {}),
     status: parsed.clarification.required ? 'needs_clarification' : 'new',
     createdAt: deps.clock.now().toISOString(),
     clarification: parsed.clarification,

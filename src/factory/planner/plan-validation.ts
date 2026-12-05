@@ -84,6 +84,8 @@ function checkText(value: unknown, at: string, issues: Issues, max = MAX_PLAN_TE
 interface Context {
   readonly issues: Issues;
   readonly requirementIds: ReadonlySet<string> | undefined;
+  /** The ticket's own acceptance criteria (ID -> text), when it states any. */
+  readonly declaredCriteria: ReadonlyMap<string, string> | undefined;
 }
 
 function checkRequirementRefs(value: unknown, at: string, ctx: Context, minimum: 0 | 1): void {
@@ -216,10 +218,28 @@ function checkDraftFields(value: Obj, ctx: Context): void {
       }
     });
   });
+  // A ticket that states its own acceptance criteria gets exactly those: same
+  // IDs, the ticket's text, none added or left out. They are not derived from
+  // requirements, so they may cite none. Otherwise each criterion is derived
+  // from (and cites) at least one requirement.
+  const declared = ctx.declaredCriteria;
   checkItems(value.acceptanceCriteria, 'acceptanceCriteria', 'AC', ['id', 'description', 'requirementIds'], ctx, (c, at) => {
     checkText(c.description, `${at}.description`, ctx.issues);
-    checkRequirementRefs(c.requirementIds, `${at}.requirementIds`, ctx, 1);
+    checkRequirementRefs(c.requirementIds, `${at}.requirementIds`, ctx, declared ? 0 : 1);
+    if (declared === undefined || typeof c.id !== 'string') return;
+    const text = declared.get(c.id);
+    if (text === undefined) {
+      ctx.issues.push({ path: `${at}.id`, message: `"${c.id}" is not an acceptance criterion of the ticket; use the ticket's criteria only` });
+    } else if (c.description !== text) {
+      ctx.issues.push({ path: `${at}.description`, message: `must be the ticket's own text for ${c.id}` });
+    }
   });
+  if (declared !== undefined && Array.isArray(value.acceptanceCriteria)) {
+    const present = new Set(value.acceptanceCriteria.map((c: unknown) => (isObject(c) ? c.id : undefined)));
+    for (const id of declared.keys()) {
+      if (!present.has(id)) ctx.issues.push({ path: 'acceptanceCriteria', message: `must include the ticket's acceptance criterion ${id}` });
+    }
+  }
   checkItems(value.dependencies, 'dependencies', 'D', ['id', 'description', 'requirementIds'], ctx, (d, at) => {
     checkText(d.description, `${at}.description`, ctx.issues);
     checkRequirementRefs(d.requirementIds, `${at}.requirementIds`, ctx, 1);
@@ -240,7 +260,11 @@ function checkDraftFields(value: Obj, ctx: Context): void {
 }
 
 function contextFor(ticket: Ticket | undefined, issues: Issues): Context {
-  return { issues, requirementIds: ticket ? new Set(ticket.requirements.map((r) => r.id)) : undefined };
+  return {
+    issues,
+    requirementIds: ticket ? new Set(ticket.requirements.map((r) => r.id)) : undefined,
+    declaredCriteria: ticket?.acceptanceCriteria ? new Map(ticket.acceptanceCriteria.map((c) => [c.id, c.text])) : undefined,
+  };
 }
 
 /**

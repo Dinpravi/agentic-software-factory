@@ -5,6 +5,7 @@ import type { Ticket } from '../src/types/index.js';
 import { noProcessRunner } from './support/process.js';
 import { noExecutionDeps, noValidationDeps } from './support/workspace.js';
 import { MemoryFileStorage, fixedClock, fsError, sequenceRandom } from './support/fakes.js';
+import { DEMO_1_TICKET } from './support/tickets.js';
 
 const ROOT = path.resolve('/virtual/factory');
 const TICKETS = path.join(ROOT, 'tickets');
@@ -39,6 +40,18 @@ describe('factory ticket add', () => {
     expect(runCli(['ticket', 'add', 'export.txt'], ctx)).toBe(0);
     expect(out.join('\n')).toContain(`Saved ${ID}  [new]  Add CSV export`);
     expect(storage.files.has(path.join(TICKETS, `${ID}.json`))).toBe(true);
+  });
+
+  it('lists requirements and acceptance criteria separately (Demo 1 regression)', () => {
+    const { ctx, storage, out } = makeContext();
+    storage.seed(path.join(INBOX, 'demo.txt'), DEMO_1_TICKET);
+    expect(runCli(['ticket', 'add', 'demo.txt'], ctx)).toBe(0);
+    const text = out.join('\n');
+    expect(text).toContain('Requirements:\n  R1 (line 5): Create a professional homepage.\n  R2 (line 6): Add a hero section.\n  R3 (line 7): Display three featured products.\nAcceptance criteria:\n  AC1 (line 11): Homepage renders successfully.\n  AC2 (line 12): Navigation links work.\n  AC3 (line 13): Three featured products are displayed.');
+    expect(text).not.toContain('R4');
+    const stored = JSON.parse(storage.files.get(path.join(TICKETS, `${ID}.json`)) ?? '') as Ticket;
+    expect(stored.requirements).toHaveLength(3);
+    expect(stored.acceptanceCriteria?.map((c) => c.id)).toEqual(['AC1', 'AC2', 'AC3']);
   });
 
   it('prints the stored ticket as JSON with --json', () => {
