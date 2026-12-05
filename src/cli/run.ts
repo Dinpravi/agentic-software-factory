@@ -11,6 +11,7 @@ import { loadConfig, type Env } from '../factory/config.js';
 import { formatHealthReport, runHealthCheck, type HealthDeps } from '../factory/health.js';
 import { runExecuteCommand, type ExecutionCliDeps } from './execute-commands.js';
 import { runPlanCommand, type PlanCliDeps } from './plan-commands.js';
+import { runSafetyCommand } from './safety-commands.js';
 import { runValidateCommand, type ValidationCliDeps } from './validate-commands.js';
 import { runTicketCommand, type TicketCliDeps } from './ticket-commands.js';
 
@@ -39,7 +40,9 @@ Commands:
   ticket list [--json]       List stored tickets
   plan <ticket-id> [--provider rule-based|claude] [--fallback] [--json]
                              Plan a stored ticket (prints the plan; writes nothing)
-  execute <ticket-id> --provider claude [--planner rule-based|claude] [--json]
+  safety <ticket-id> [--json] | safety --policies
+                             Assess a ticket against the safety policy (or list the policies)
+  execute <ticket-id> --provider claude [--planner rule-based|claude] [--accept-review] [--json]
                              Plan a ticket and implement it in the workspace
   validate <ticket-id> [--execution <id>] [--run-tests] [--json]
                              Independently validate an executed ticket
@@ -68,6 +71,8 @@ export function runCli(argv: readonly string[], ctx: CliContext): number | Promi
       return runTicketCommand(rest, ctx);
     case 'plan':
       return runPlanCommand(rest, ctx);
+    case 'safety':
+      return runSafetyCommand(rest, ctx);
     case 'execute':
       return runExecuteCommand(rest, ctx);
     case 'validate':
@@ -104,11 +109,12 @@ export const defaultPlanDeps: PlanCliDeps = {
   claudeWorkDir: os.tmpdir(),
 };
 
-/** Execution dependencies: workspace inspection and execution IDs. */
+/** Execution dependencies: workspace inspection, content reads for the secret scan, and execution IDs. */
 export const defaultExecutionDeps: ExecutionCliDeps = {
   inspector: nodeWorkspaceInspector,
   fs: nodeFileSystem,
   random: cryptoRandom,
+  reader: nodeWorkspaceReader,
 };
 
 /**

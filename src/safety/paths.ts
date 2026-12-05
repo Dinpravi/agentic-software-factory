@@ -25,3 +25,18 @@ export function resolveWithin(base: string, target: string): string {
   }
   return resolved;
 }
+
+/**
+ * Checks a "/"-separated path that should be relative to some base (a path
+ * from a ticket, a model or a report). Returns a reason when it is unsafe:
+ * empty, absolute (POSIX root, drive letter, UNC or "~"), containing a ".."
+ * segment, a backslash, or a NUL byte. Returns undefined when it is safe.
+ */
+export function relativePathProblem(rel: string): string | undefined {
+  if (rel === '' || rel === '.') return 'the path is empty';
+  if (rel.includes('\0')) return 'the path contains a NUL byte';
+  if (rel.includes('\\')) return 'the path contains a backslash';
+  if (rel.startsWith('/') || /^[A-Za-z]:/.test(rel) || rel.startsWith('~')) return 'the path is absolute';
+  if (rel.split('/').includes('..')) return 'the path contains a ".." segment';
+  return undefined;
+}

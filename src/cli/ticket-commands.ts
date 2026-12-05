@@ -12,6 +12,7 @@ import {
   ingestTicket,
   maxTicketFileBytes,
 } from '../factory/tickets/index.js';
+import { defaultSafetyEngine } from '../safety/engine.js';
 import type { Ticket } from '../types/index.js';
 
 export interface TicketCliDeps {
@@ -147,5 +148,12 @@ export function runTicketCommand(args: readonly string[], ctx: TicketCommandCont
     return 1;
   }
   ctx.stdout(json ? JSON.stringify(result.value, null, 2) : `Saved ${formatTicket(result.value)}`);
+  // Ingestion accepts any ticket text; the safety assessment is shown now and enforced at execution.
+  const safety = defaultSafetyEngine.assessTicket(result.value);
+  if (safety.decision !== 'allowed') {
+    ctx.stderr(
+      `Safety: ${safety.decision} (${safety.findings.length} finding(s)). ${safety.decision === 'blocked' ? 'Execution will be refused until the ticket changes.' : 'Execution will need --accept-review after a person reviews the findings.'} Run "factory safety ${result.value.id}" for details.`,
+    );
+  }
   return 0;
 }

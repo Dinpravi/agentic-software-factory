@@ -70,10 +70,20 @@ src/
               transpileModule or tsc), test-runner.ts (node --test-reporter=tap
               under the permission model), node-permissions.ts (flags, empty
               env, isolation notes), validation-provider.ts.
-  safety/     Guardrails: path containment, workspace isolation, secret
-              redaction (redact.ts), credential file names
-              (sensitive-files.ts), and later command allowlists. Every
-              write that comes from ticket or model input goes through here.
+  safety/     The Safety Engine, the single home of the safety policy. Pure
+              (no I/O) and independent of Claude Code:
+              policy.ts (SAFETY_POLICIES table and shared constants:
+              protected factory/workspace paths, review paths, Claude Code
+              tools, forbidden flags and executables), engine.ts
+              (SafetyEngine: assessTicket, evaluate; createSafetyEngine,
+              defaultSafetyEngine), ticket-assessment.ts (keyword rules over
+              ticket and plan text -> allowed/requires_review/blocked),
+              operations.ts (evaluateOperation, deny by default), claude.ts
+              (checkClaudeArgs allowlist), sensitive-files.ts
+              (isSensitivePath: names and locations), secrets.ts
+              (findSecretsInText: content, never values), redact.ts, paths.ts
+              (resolveWithin, relativePathProblem). Every write that comes
+              from ticket or model input goes through here.
   types/      Shared type definitions only. No runtime code.
 tests/        Vitest unit tests (`*.test.ts`), mirroring src modules.
   support/    Shared fakes: MemoryFileStorage (with failure injection via
@@ -110,6 +120,8 @@ are injected by `cli`. `types` imports nothing.
 | `npm run health`                   | Build, then run the health check       |
 | `npm run check`                    | typecheck + build + test               |
 | `node dist/cli/index.js execute <id> --provider claude` | Plan and execute a ticket in the workspace (uses Claude Code) |
+| `node dist/cli/index.js safety <id>` | Assess a ticket against the safety policy (`--policies` lists them) |
+| `npx vitest run tests/safety tests/cli-safety.test.ts` | Run the Safety Engine tests only |
 | `node dist/cli/index.js validate <id> [--run-tests]` | Independently validate the ticket's latest execution that changed files |
 
 Run `npm run check` before declaring any change complete, and report its real
@@ -154,12 +166,32 @@ output. Never claim tests pass without running them.
   Only a `ready` plan is executed; otherwise the result is
   `needs_clarification`. Every result says
   `independentValidation: "not_performed"`: execution is not validation.
+- Safety rules live in `src/safety` (the Safety Engine). Do not add a
+  second copy of a rule elsewhere: import the constant or call the engine.
+  New safety rules get a policy ID in `SAFETY_POLICY_IDS` and an entry in
+  `SAFETY_POLICIES`. Unknown operations are blocked; keep it deny-by-default.
+- `executePlan` assesses the ticket and plan with the injected
+  `SafetyEngine` (default: `defaultSafetyEngine`) before `prepareWorkspace`.
+  `blocked` never executes (`safety_blocked`); `requires_review` executes
+  only with `acceptReview` (`--accept-review`), otherwise
+  `safety_review_required`. Never convert an unsafe ticket into execution,
+  and never let `acceptReview` override `blocked`. The assessment is
+  recorded in `ExecutionResult.safety`.
+- Both Claude Code adapters call `refuseUnsafeArgs` (`checkClaudeArgs`)
+  right before starting the CLI. Changing their arguments means changing
+  the policy in `src/safety/claude.ts` too, deliberately; never loosen it to
+  make a flag pass.
+- Findings and errors name files, kinds and lines, never secret values.
+  Test fixtures assemble fake secrets at runtime; never commit a
+  secret-shaped literal.
 - Execution runs only in the configured `workspaceDir` (no second workspace
   setting), after `prepareWorkspace` has checked it: canonical realpath, not
   the factory or inside `src/`, `tests/`, `.git/`, ...; no overlap with
-  tickets/runs; no symlinks escaping it; no credential files in it. The
-  protected factory files are fingerprinted before and after each run, and
-  any change fails it (`factory_modified`). Walks use `lstat` and never
+  tickets/runs; no symlinks escaping it; no credential files in it (by
+  name, location and, with a reader, content). The protected factory files
+  are fingerprinted before and after each run, and any change fails it
+  (`factory_modified`); so are the workspace's `.git/config`, `.git/hooks`,
+  `.git/info`, `.git/HEAD` and `.claude/` (`workspace_metadata_modified`). Walks use `lstat` and never
   follow symlinks.
 - Validation (`factory validate`) never trusts the execution report:
   Claude's claims are not evidence (`evidence.providerClaimsUsed` is always
@@ -258,6 +290,14 @@ exits 0 completed, 1 failed/error, 2 usage, 3 needs_clarification,
 4 blocked, 5 partially_completed, 130 cancelled, and saves the result to
 `runs/<execution-id>.json` plus `runs/<execution-id>.record.json` (the
 executed plan and a post-run workspace manifest, needed by validation).
+
+CLI: `factory execute ... --accept-review` runs a ticket whose safety
+assessment is `requires_review` (never `blocked`); `blocked` and unaccepted
+reviews exit 4 with `safety_blocked` / `safety_review_required`.
+
+CLI: `factory safety <ticket-id> [--json]` exits 0 allowed, 3
+requires_review, 4 blocked, 1 error, 2 usage; `factory safety --policies`
+lists the policies.
 
 CLI: `factory validate <ticket-id> [--execution <id>] [--run-tests] [--json]`
 exits 0 passed, 1 failed/invalid input, 2 usage, 3 not_verifiable,
