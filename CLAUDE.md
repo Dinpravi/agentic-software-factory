@@ -32,7 +32,19 @@ src/
               input-validation.ts, workspace.ts (prepareWorkspace isolation
               checks, observeWorkspace), reconcile.ts (report vs observed
               changes), validation.ts (report/result schemas), id.ts
-              (E-<date>-<hex> IDs), errors.ts.
+              (E-<date>-<hex> IDs), errors.ts, record.ts (execution record:
+              plan + post-run workspace manifest, saved next to the result).
+    validation/ Independent validation, provider-independent: port.ts
+              (WorkspaceReaderPort, SyntaxCheckerPort, TestRunnerPort),
+              service.ts (validateExecution: decides status), input-validation.ts,
+              files.ts (language, decoding, malformed output), syntax.ts
+              (JSON, HTML structure), test-policy.ts (discovery, static
+              screening, package.json script inspection, TAP parsing),
+              acceptance.ts (test evidence -> acceptance criteria), result.ts
+              (status decision, result schema and honesty rules), id.ts
+              (V-<date>-<hex> IDs), errors.ts.
+    runs/     repository.ts: RunsRepository for runs/ (execution results,
+              execution records, validation reports; exclusive writes).
   adapters/   Ports (interfaces) plus Node.js implementations:
               filesystem.ts (FileSystemPort for checks, FileStoragePort for
               reading/writing files), clock.ts, random.ts, runtime.ts,
@@ -52,6 +64,12 @@ src/
               (createClaudeCodeExecutor, buildExecutorArgs). They implement
               ports defined in factory/, so they import those ports' types
               (type-only).
+    validation/  Node implementations of the validation ports:
+              workspace-reader.ts (O_NOFOLLOW reads, lstat per component),
+              syntax-validator.ts (node --check; installed TypeScript via
+              transpileModule or tsc), test-runner.ts (node --test-reporter=tap
+              under the permission model), node-permissions.ts (flags, empty
+              env, isolation notes), validation-provider.ts.
   safety/     Guardrails: path containment, workspace isolation, secret
               redaction (redact.ts), credential file names
               (sensitive-files.ts), and later command allowlists. Every
@@ -66,6 +84,10 @@ tests/        Vitest unit tests (`*.test.ts`), mirroring src modules.
               the real inspector), factoryTree, noExecutionDeps.
               execution.ts: makePlan, makeReport, fakeExecutor,
               succeedingExecutor, executionDeps, setup.
+              validation.ts: makeExecutionResult, GOOD_FILES,
+              setupValidation, fakeSyntax, fakeTests, tap, validationDeps.
+              workspace.ts also has MemoryTree.readerFs() and
+              noValidationDeps.
   setup/      no-io.ts guard (see conventions).
 workspace/    Runtime: target project checkouts. Git-ignored contents.
 tickets/      Stored tickets, one <id>.json per ticket. The JSON files are
@@ -88,6 +110,7 @@ are injected by `cli`. `types` imports nothing.
 | `npm run health`                   | Build, then run the health check       |
 | `npm run check`                    | typecheck + build + test               |
 | `node dist/cli/index.js execute <id> --provider claude` | Plan and execute a ticket in the workspace (uses Claude Code) |
+| `node dist/cli/index.js validate <id> [--run-tests]` | Independently validate the ticket's latest execution that changed files |
 
 Run `npm run check` before declaring any change complete, and report its real
 output. Never claim tests pass without running them.
@@ -138,6 +161,24 @@ output. Never claim tests pass without running them.
   protected factory files are fingerprinted before and after each run, and
   any change fails it (`factory_modified`). Walks use `lstat` and never
   follow symlinks.
+- Validation (`factory validate`) never trusts the execution report:
+  Claude's claims are not evidence (`evidence.providerClaimsUsed` is always
+  `false`). The validation service alone decides the status from its own
+  checks. An acceptance criterion is `passed` only with evidence from executed
+  test cases that name its ID; file existence, syntax or Claude's statements
+  never pass a criterion. `passed` needs every criterion passed and no failed
+  check. Each check states its basis: `tested`, `static`, `not_tested` or
+  `not_supported`. Validation must not modify the workspace; it re-observes
+  the workspace afterwards and fails if anything changed.
+- Generated code is untrusted. Tests run only with `--run-tests`, only for
+  JavaScript test files that pass the static screen in `test-policy.ts`
+  (relative imports and allowed built-ins only, no packages, no network or
+  process APIs, no eval), via the factory's own `node` with
+  `--permission --allow-fs-read=<workspace> --no-addons`, an empty
+  environment, a timeout and an output cap. Never run package.json scripts
+  (`npm test`, lifecycle scripts) or install packages; only inspect them.
+  Never claim the runner is a full sandbox: Node's permission model does not
+  block network access on Node 22/24.
 - External processes run only through `ProcessRunnerPort` (argument arrays,
   `shell: false`, always a timeout and an output cap). Never build a shell
   command string, and never put ticket or model text in arguments; send it
@@ -188,7 +229,8 @@ output. Never claim tests pass without running them.
    runtime. Resolve paths from ticket/model input with
    `safety/paths.resolveWithin` before use. Stored files never overwrite
    existing ones (exclusive create); IDs used as file names must match a
-   strict pattern (see `TICKET_ID_PATTERN`, `EXECUTION_ID_PATTERN`). Config
+   strict pattern (see `TICKET_ID_PATTERN`, `EXECUTION_ID_PATTERN`,
+   `VALIDATION_ID_PATTERN`). Config
    validation rejects runtime directories that overlap `src/` or contain the
    project root. Claude Code may change files only in the workspace; the
    execution service verifies that afterwards.
@@ -206,10 +248,18 @@ planning `FACTORY_PLANNER_PROVIDER`, `FACTORY_CLAUDE_EXECUTABLE`,
 `FACTORY_CLAUDE_MAX_BUDGET_USD` (validated by `loadPlannerConfig`), and for
 execution `FACTORY_CLAUDE_EXECUTION_TIMEOUT_MS` and
 `FACTORY_CLAUDE_EXECUTION_MAX_BUDGET_USD` (validated by
-`loadExecutionConfig`, which shares the executable and model settings). See
+`loadExecutionConfig`, which shares the executable and model settings), and
+for validation `FACTORY_VALIDATION_TEST_TIMEOUT_MS` (validated by
+`loadValidationConfig`). See
 `.env.example` and `src/factory/config.ts`.
 
 CLI: `factory execute <ticket-id> --provider claude [--planner ...] [--json]`
 exits 0 completed, 1 failed/error, 2 usage, 3 needs_clarification,
 4 blocked, 5 partially_completed, 130 cancelled, and saves the result to
-`runs/<execution-id>.json`.
+`runs/<execution-id>.json` plus `runs/<execution-id>.record.json` (the
+executed plan and a post-run workspace manifest, needed by validation).
+
+CLI: `factory validate <ticket-id> [--execution <id>] [--run-tests] [--json]`
+exits 0 passed, 1 failed/invalid input, 2 usage, 3 not_verifiable,
+4 blocked (no execution or record), 5 partially_passed, 130 cancelled, and
+saves the report to `runs/<validation-id>.json`.

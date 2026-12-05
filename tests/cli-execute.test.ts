@@ -9,7 +9,7 @@ import { MemoryFileStorage, fixedClock, fsError, sequenceRandom } from './suppor
 import { makeDraft, vagueTicketFields } from './support/planner.js';
 import { FakeProcessRunner, VERSION_OK, claudeResult, exited } from './support/process.js';
 import { makeTicket } from './support/tickets.js';
-import { factoryTree, type MemoryTree } from './support/workspace.js';
+import { factoryTree, noValidationDeps, type MemoryTree } from './support/workspace.js';
 
 const TICKETS = path.join(FACTORY_ROOT, 'tickets');
 const RUNS = path.join(FACTORY_ROOT, 'runs');
@@ -56,6 +56,7 @@ function makeContext(options: { respond?: Respond; ticket?: ReturnType<typeof ma
     tickets: { storage, clock: fixedClock(), random: sequenceRandom() },
     planning: { storage, clock: fixedClock('2026-12-05T10:00:00.000Z'), processRunner: runner, claudeWorkDir: '/virtual/tmp' },
     execution: { inspector: tree.inspector(), fs: tree.fileSystem(), random: sequenceRandom([0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f]) },
+    validation: noValidationDeps(tree),
     ...(options.signal ? { signal: options.signal } : {}),
     stdout: (t) => out.push(t),
     stderr: (t) => err.push(t),

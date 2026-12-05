@@ -3,6 +3,8 @@
  * reconciled result the execution service returns. Types and tables only.
  */
 
+import type { ImplementationPlan } from './plan.js';
+
 /** Version of the execution result JSON shape. Bump on breaking changes. */
 export const EXECUTION_SCHEMA_VERSION = 1;
 
@@ -139,4 +141,35 @@ export interface ExecutionResult {
    * correct is decided by independent validation (Ticket 6).
    */
   readonly independentValidation: 'not_performed';
+}
+
+/** Version of the execution record JSON shape. */
+export const EXECUTION_RECORD_SCHEMA_VERSION = 1;
+
+/** One entry of a workspace manifest (same shape as a workspace snapshot entry). */
+export type ManifestEntry =
+  | { readonly kind: 'file'; readonly size: number; readonly fingerprint: string }
+  | { readonly kind: 'symlink'; readonly target: string; readonly resolved: string | null }
+  | { readonly kind: 'other' };
+
+/** Fingerprints of every workspace file, keyed by "/"-separated relative path. */
+export interface WorkspaceManifest {
+  readonly root: string;
+  readonly entries: Readonly<Record<string, ManifestEntry>>;
+  readonly skippedDirs: readonly string[];
+}
+
+/**
+ * Saved next to an ExecutionResult (`runs/<executionId>.record.json`) so a
+ * later stage can see exactly what was executed: the validated plan, and the
+ * workspace as it was right after the run. Written by the factory, never by
+ * a provider.
+ */
+export interface ExecutionRecord {
+  readonly schemaVersion: typeof EXECUTION_RECORD_SCHEMA_VERSION;
+  readonly executionId: string;
+  readonly ticketId: string;
+  readonly plan: ImplementationPlan;
+  /** Null when the workspace could not be read after the run. */
+  readonly workspaceAfter: WorkspaceManifest | null;
 }

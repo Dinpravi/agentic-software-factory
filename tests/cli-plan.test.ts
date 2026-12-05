@@ -4,7 +4,7 @@ import type { ProcessOutcome, ProcessRunRequest } from '../src/adapters/process.
 import { EXIT_CANCELLED } from '../src/cli/plan-commands.js';
 import { runCli, type CliContext } from '../src/cli/run.js';
 import type { ImplementationPlan } from '../src/types/index.js';
-import { noExecutionDeps } from './support/workspace.js';
+import { noExecutionDeps, noValidationDeps } from './support/workspace.js';
 import { MemoryFileStorage, fixedClock, sequenceRandom } from './support/fakes.js';
 import { makeDraft } from './support/planner.js';
 import { FakeProcessRunner, VERSION_OK, claudeResult, exited, noProcessRunner } from './support/process.js';
@@ -29,6 +29,7 @@ function makeContext(options: { env?: Record<string, string>; runner?: FakeProce
     tickets: { storage, clock: fixedClock(), random: sequenceRandom() },
     planning: { storage, clock: fixedClock('2026-12-05T10:00:00.000Z'), processRunner: runner, claudeWorkDir: '/virtual/tmp' },
     execution: noExecutionDeps(),
+    validation: noValidationDeps(),
     ...(options.signal ? { signal: options.signal } : {}),
     stdout: (t) => out.push(t),
     stderr: (t) => err.push(t),

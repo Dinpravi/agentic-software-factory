@@ -1,20 +1,21 @@
 import path from 'node:path';
 import { createClaudeCodeExecutor } from '../adapters/claude-code/executor.js';
 import { createClaudeCodePlanner, type ClaudeDiagnostics } from '../adapters/claude-code/provider.js';
-import { fsErrorCode, type FileSystemPort } from '../adapters/filesystem.js';
+import type { FileSystemPort } from '../adapters/filesystem.js';
 import type { RandomPort } from '../adapters/random.js';
-import type { WorkspaceInspectorPort } from '../adapters/workspace.js';
+import type { WorkspaceInspectorPort, WorkspaceSnapshot } from '../adapters/workspace.js';
 import { loadConfig, loadExecutionConfig, loadPlannerConfig, type Env } from '../factory/config.js';
 import {
+  WORKSPACE_SNAPSHOT_OPTIONS,
+  buildExecutionRecord,
   createExecutionIdGenerator,
   describeExecutionError,
   executePlan,
-  isExecutionId,
 } from '../factory/execution/index.js';
 import { createRuleBasedPlanner, describePlannerError, planTicket, type PlannerPort } from '../factory/planner/index.js';
 import { FileTicketRepository, formatValidationIssues } from '../factory/tickets/index.js';
-import { resolveWithin } from '../safety/paths.js';
-import { PLANNER_PROVIDERS, type ExecutionResult, type ExecutionStatus, type PlannerProviderName } from '../types/index.js';
+import { RunsRepository } from '../factory/runs/repository.js';
+import { PLANNER_PROVIDERS, type ExecutionResult, type ExecutionStatus, type ImplementationPlan, type PlannerProviderName } from '../types/index.js';
 import { EXIT_CANCELLED, formatDiagnostics, formatPlan, type PlanCliDeps } from './plan-commands.js';
 
 export interface ExecutionCliDeps {
@@ -122,20 +123,30 @@ function parseArgs(args: readonly string[]): ParsedArgs | string {
   return { ticketId: positional[0] ?? '', planner: planner as PlannerProviderName | undefined, json };
 }
 
+/** Results whose workspace was never prepared: there is nothing worth recording about it. */
+const UNPREPARED_WORKSPACE = new Set(['workspace_unavailable', 'workspace_permission', 'workspace_unsafe']);
+
 /**
- * Saves the result as runs/<executionId>.json. Never overwrites a file and
- * never writes outside the runs directory. Returns a warning on failure.
+ * Saves the result as runs/<executionId>.json, plus runs/<executionId>.record.json
+ * holding the executed plan and a manifest of the workspace right after the
+ * run (for `factory validate`). Never overwrites a file and never writes
+ * outside the runs directory. Returns warnings for anything not saved.
  */
-function saveResult(result: ExecutionResult, runsDir: string, ctx: ExecuteCommandContext): string | undefined {
-  if (!isExecutionId(result.executionId)) return `Not saved: unexpected execution ID "${result.executionId}".`;
-  try {
-    const file = resolveWithin(runsDir, `${result.executionId}.json`);
-    ctx.planning.storage.writeTextFileExclusive(file, `${JSON.stringify(result, null, 2)}\n`);
-    return undefined;
-  } catch (error) {
-    const code = fsErrorCode(error);
-    return `Could not save the execution result in ${runsDir}${code ? ` (${code})` : ''}.`;
+function saveRun(result: ExecutionResult, plan: ImplementationPlan, runsDir: string, ctx: ExecuteCommandContext): string[] {
+  const runs = new RunsRepository(ctx.planning.storage, runsDir);
+  const saved = runs.saveExecutionResult(result);
+  if (!saved.ok) return [`Could not save the execution result in ${runsDir}: ${saved.error.message}`];
+  let after: WorkspaceSnapshot | null = null;
+  if (result.status !== 'needs_clarification' && !UNPREPARED_WORKSPACE.has(result.error?.code ?? '')) {
+    try {
+      const snapshot = ctx.execution.inspector.snapshot(result.workspace, WORKSPACE_SNAPSHOT_OPTIONS);
+      after = snapshot.ok ? snapshot.value : null;
+    } catch {
+      after = null;
+    }
   }
+  const record = runs.saveExecutionRecord(buildExecutionRecord(result, plan, after));
+  return record.ok ? [] : [`Could not save the execution record: ${record.error.message}`];
 }
 
 /**
@@ -232,9 +243,9 @@ export async function runExecuteCommand(args: readonly string[], ctx: ExecuteCom
   const result = executed.value;
 
   // 4. Save and print.
-  const warning = saveResult(result, config.config.runsDir, ctx);
-  if (warning !== undefined) ctx.stderr(warning);
-  else if (!parsed.json) ctx.stderr(`Saved ${path.join(config.config.runsDir, `${result.executionId}.json`)}`);
+  const warnings = saveRun(result, plan, config.config.runsDir, ctx);
+  for (const warning of warnings) ctx.stderr(warning);
+  if (warnings.length === 0 && !parsed.json) ctx.stderr(`Saved ${path.join(config.config.runsDir, `${result.executionId}.json`)}`);
   ctx.stdout(parsed.json ? JSON.stringify(result, null, 2) : formatExecutionResult(result));
   return EXECUTE_EXIT_CODES[result.status];
 }
