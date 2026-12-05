@@ -1,7 +1,7 @@
-# PULS Software Factory
+# Agentic Software Factory
 
-A ticket-driven software factory, built for the PULS Software Factory
-Capability Test. A ticket goes in as plain text. The factory checks it for
+A ticket-driven software factory, built for a software factory capability
+test. A ticket goes in as plain text. The factory checks it for
 safety and plans it. Claude Code implements the plan in an isolated
 workspace. The factory then validates the result itself, running the tests,
 and writes a report that says what was produced, how it was checked and
@@ -172,8 +172,8 @@ is ever sent to a real system or address.
 ## Installation
 
 ```bash
-git clone <repository-url> puls-software-factory
-cd puls-software-factory
+git clone <repository-url> agentic-software-factory
+cd agentic-software-factory
 npm install
 ```
 

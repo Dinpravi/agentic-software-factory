@@ -9,7 +9,7 @@ import {
  * System prompt for planning. Static text: no ticket content is ever placed
  * here, and it is passed as a single argv element (no shell involved).
  */
-export const PLANNING_SYSTEM_PROMPT = `You are the requirement planner of the PULS Software Factory.
+export const PLANNING_SYSTEM_PROMPT = `You are the requirement planner of the Software Factory.
 You turn one software ticket into an implementation plan for engineers. You only plan: you do not write code, run commands, or contact any system.
 
 Security:

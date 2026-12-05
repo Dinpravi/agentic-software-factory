@@ -7,7 +7,7 @@ import type { Ticket } from './ticket.js';
 /** Version of the plan JSON shape. Bump on breaking changes. */
 export const PLAN_SCHEMA_VERSION = 1;
 
-/** The 10 PULS platform areas. `id` is stable and used in plans; `label` is for people. */
+/** The 10 platform areas. `id` is stable and used in plans; `label` is for people. */
 export const PLATFORM_AREAS = [
   { id: 'website_pages', label: 'Website & Pages' },
   { id: 'content', label: 'Content' },

@@ -1,7 +1,7 @@
 {
-  "name": "puls-software-factory",
+  "name": "agentic-software-factory",
   "version": "0.1.0",
-  "description": "AI-powered, ticket-driven software engineering automation system (PULS Software Factory Capability Test).",
+  "description": "AI-powered, ticket-driven software engineering automation system (software factory capability test).",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
