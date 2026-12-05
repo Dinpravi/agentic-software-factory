@@ -274,7 +274,11 @@ output. Never claim tests pass without running them.
   environment, a timeout and an output cap. Never run package.json scripts
   (`npm test`, lifecycle scripts) or install packages; only inspect them.
   Never claim the runner is a full sandbox: Node's permission model does not
-  block network access on Node 22/24.
+  block network access on Node 22/24. The executor's system prompt
+  (`execution-prompt.ts`) describes the screen so generated tests are not
+  refused; a test in `tests/adapters/claude-code-executor.test.ts` checks its
+  examples against `ALLOWED_BUILTINS` and `hazardsIn`. When the screen
+  changes, update the prompt with it; the prompt never replaces the screen.
 - External processes run only through `ProcessRunnerPort` (argument arrays,
   `shell: false`, always a timeout and an output cap). Never build a shell
   command string, and never put ticket or model text in arguments; send it

@@ -13,6 +13,7 @@ import {
 import type { ProcessOutcome, ProcessRunRequest } from '../../src/adapters/process.js';
 import type { ExecutionRequest } from '../../src/factory/execution/port.js';
 import { parseEvidenceDeclaration } from '../../src/factory/validation/evidence-declaration.js';
+import { ALLOWED_BUILTINS, hazardsIn } from '../../src/factory/validation/test-policy.js';
 import type { ClaudeCodeSettings } from '../../src/types/index.js';
 import { WORKSPACE, makePlan, makeReport } from '../support/execution.js';
 import { makeDraft } from '../support/planner.js';
@@ -151,6 +152,32 @@ describe('Claude Code executor: prompt and schema', () => {
       expect(parseEvidenceDeclaration(`${filled} checks it`)).toMatchObject({ kind: 'declared', ticketId: 'T-20261205-0123456789ab' });
     }
     expect(EXECUTION_SYSTEM_PROMPT).toMatch(/criterion ID alone in a test name \(such as "AC1: \.\.\."\) is not evidence/);
+  });
+
+  it('states the test-screening rules the validator actually enforces', () => {
+    const section = EXECUTION_SYSTEM_PROMPT.slice(EXECUTION_SYSTEM_PROMPT.indexOf('- Test screening:'), EXECUTION_SYSTEM_PROMPT.indexOf('How to report'));
+    expect(section).toMatch(/comments and strings/);
+    expect(section).toMatch(/refused file is not run/);
+
+    // Built-ins the prompt allows are allowed by the policy; those it forbids are not.
+    const named = (pattern: RegExp) => [...(section.match(pattern)?.[0] ?? '').matchAll(/node:([a-z_/]+)/g)].map((m) => m[1] ?? '');
+    const allowed = named(/such as node:test[^;]*/);
+    const refused = named(/never node:vm[^.]*/);
+    expect(allowed).toEqual(['test', 'assert', 'path', 'fs']);
+    expect(refused).toEqual(['vm', 'child_process', 'worker_threads', 'net', 'http', 'https']);
+    for (const name of allowed) expect(ALLOWED_BUILTINS.has(name)).toBe(true);
+    for (const name of refused) expect(ALLOWED_BUILTINS.has(name)).toBe(false);
+
+    // The literal-path examples pass the screen.
+    for (const example of section.match(/require\("[^"]+"\)/g) ?? []) expect(hazardsIn(example)).toEqual([]);
+    const branched = 'function load(name) { if (name === "a") return require("../js/a.js"); throw new Error("unknown"); }';
+    expect(hazardsIn(branched)).toEqual([]);
+
+    // Everything the prompt says never to write is refused, including inside a comment.
+    const forbidden = ['// loads it with require (no eval)', 'require(file)', 'import(file)', 'eval("1")', 'Function("x")', 'fetch("x")', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'window["x"]', 'globalThis["x"]'];
+    for (const text of forbidden) {
+      expect(hazardsIn(text), text).not.toEqual([]);
+    }
   });
 
   it('limits report step IDs to the plan\'s steps and statuses to provider statuses', async () => {
