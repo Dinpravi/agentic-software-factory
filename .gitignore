@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+coverage/
+
+# Local credentials and environment (never commit secrets)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets*.json
+.npmrc
+.claude/settings.local.json
+
+# Factory runtime data: keep the directories, ignore their contents
+workspace/*
+!workspace/.gitkeep
+runs/*
+!runs/.gitkeep
+
+# Temporary files, logs and OS/editor clutter
+tmp/
+temp/
+*.tmp
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
