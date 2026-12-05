@@ -2,6 +2,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runCli, type CliContext } from '../src/cli/run.js';
 import type { Ticket } from '../src/types/index.js';
+import { noProcessRunner } from './support/process.js';
 import { MemoryFileStorage, fixedClock, fsError, sequenceRandom } from './support/fakes.js';
 
 const ROOT = path.resolve('/virtual/factory');
@@ -18,6 +19,7 @@ function makeContext(env: Record<string, string> = {}) {
     env,
     deps: { fs: { isDirectory: () => true, isWritable: () => true }, runtime: { nodeVersion: '24.0.0' } },
     tickets: { storage, clock: fixedClock(), random: sequenceRandom([0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6]) },
+    planning: { storage, clock: fixedClock(), processRunner: noProcessRunner(), claudeWorkDir: '/virtual/tmp' },
     stdout: (t) => out.push(t),
     stderr: (t) => err.push(t),
   };

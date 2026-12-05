@@ -1,9 +1,12 @@
+import os from 'node:os';
 import { systemClock } from '../adapters/clock.js';
 import { nodeFileSystem } from '../adapters/filesystem.js';
 import { cryptoRandom } from '../adapters/random.js';
+import { nodeProcessRunner } from '../adapters/process.js';
 import { nodeRuntime } from '../adapters/runtime.js';
 import { loadConfig, type Env } from '../factory/config.js';
 import { formatHealthReport, runHealthCheck, type HealthDeps } from '../factory/health.js';
+import { runPlanCommand, type PlanCliDeps } from './plan-commands.js';
 import { runTicketCommand, type TicketCliDeps } from './ticket-commands.js';
 
 export interface CliContext {
@@ -13,6 +16,9 @@ export interface CliContext {
   readonly env: Env;
   readonly deps: HealthDeps;
   readonly tickets: TicketCliDeps;
+  readonly planning: PlanCliDeps;
+  /** Aborted when the user interrupts (Ctrl+C); cancels long-running work. */
+  readonly signal?: AbortSignal;
   readonly stdout: (text: string) => void;
   readonly stderr: (text: string) => void;
 }
@@ -24,13 +30,16 @@ Commands:
   ticket add <file> [--json] Parse a plain-text ticket and store it
   ticket show <id> [--json]  Show a stored ticket
   ticket list [--json]       List stored tickets
+  plan <ticket-id> [--provider rule-based|claude] [--fallback] [--json]
+                             Plan a stored ticket (prints the plan; writes nothing)
   help                       Show this message`;
 
 /**
  * Executes a CLI invocation and returns the process exit code.
  * Kept free of `process` access so it can be tested directly.
+ * Synchronous commands return a number; `plan` returns a promise.
  */
-export function runCli(argv: readonly string[], ctx: CliContext): number {
+export function runCli(argv: readonly string[], ctx: CliContext): number | Promise<number> {
   const [command, ...rest] = argv;
 
   switch (command) {
@@ -46,6 +55,8 @@ export function runCli(argv: readonly string[], ctx: CliContext): number {
     }
     case 'ticket':
       return runTicketCommand(rest, ctx);
+    case 'plan':
+      return runPlanCommand(rest, ctx);
     case undefined:
     case 'help':
     case '--help':
@@ -64,4 +75,16 @@ export const defaultTicketDeps: TicketCliDeps = {
   storage: nodeFileSystem,
   clock: systemClock,
   random: cryptoRandom,
+};
+
+/**
+ * Planning dependencies. The Claude Code provider is created from these per
+ * run (see plan-commands.ts); the planner service never knows about Claude.
+ * Claude Code runs in the system temp directory, away from the project.
+ */
+export const defaultPlanDeps: PlanCliDeps = {
+  storage: nodeFileSystem,
+  clock: systemClock,
+  processRunner: nodeProcessRunner,
+  claudeWorkDir: os.tmpdir(),
 };
