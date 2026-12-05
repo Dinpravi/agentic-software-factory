@@ -42,3 +42,10 @@ export interface HealthReport {
   readonly healthy: boolean;
   readonly checks: readonly CheckResult[];
 }
+
+/** Generic success-or-failure result for expected failures. */
+export type Result<T, E> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: E };
+
+export * from './ticket.js';

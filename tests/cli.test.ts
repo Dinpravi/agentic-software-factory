@@ -2,6 +2,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runCli, type CliContext } from '../src/cli/run.js';
 import type { HealthReport } from '../src/types/index.js';
+import { MemoryFileStorage, fixedClock, sequenceRandom } from './support/fakes.js';
 
 const ROOT = path.resolve('/virtual/factory');
 const dirs = ['src', 'workspace', 'tickets', 'runs'].map((d) => path.join(ROOT, d));
@@ -11,7 +12,9 @@ function makeContext(env: Record<string, string> = {}) {
   const err: string[] = [];
   const ctx: CliContext = {
     rootDir: ROOT,
+    cwd: ROOT,
     env,
+    tickets: { storage: new MemoryFileStorage(), clock: fixedClock(), random: sequenceRandom() },
     deps: {
       fs: { isDirectory: (p) => dirs.includes(p), isWritable: (p) => dirs.includes(p) },
       runtime: { nodeVersion: '24.0.0' },

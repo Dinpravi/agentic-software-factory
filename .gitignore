@@ -24,6 +24,9 @@ workspace/*
 !workspace/.gitkeep
 runs/*
 !runs/.gitkeep
+# Tickets saved by `factory ticket add` (named by TICKET_ID_PATTERN). Only these
+# generated files are ignored; .gitkeep, example inputs and other files stay tracked.
+tickets/T-*.json
 
 # Temporary files, logs and OS/editor clutter
 tmp/
