@@ -23,6 +23,10 @@ src/
               id.ts (ID generation), validation.ts (schema checks),
               repository.ts (storage via FileStoragePort), ingest.ts
               (orchestrates the others). index.ts re-exports them.
+    planner/  Requirement planner: port.ts (PlannerPort, the provider
+              interface), service.ts (planTicket orchestration and
+              readiness), input-validation.ts, plan-validation.ts,
+              errors.ts, rule-based-provider.ts (deterministic provider).
   adapters/   Ports (interfaces) plus Node.js implementations:
               filesystem.ts (FileSystemPort for checks, FileStoragePort for
               reading/writing files), clock.ts, random.ts, runtime.ts. Later:
@@ -34,7 +38,8 @@ src/
   types/      Shared type definitions only. No runtime code.
 tests/        Vitest unit tests (`*.test.ts`), mirroring src modules.
   support/    Shared fakes: MemoryFileStorage (with failure injection via
-              failOn), fixedClock, sequenceRandom, makeTicket.
+              failOn), fixedClock, sequenceRandom, makeTicket, and
+              fakeProvider/makeDraft for planner tests.
   setup/      no-io.ts guard (see conventions).
 workspace/    Runtime: target project checkouts. Git-ignored contents.
 tickets/      Stored tickets, one <id>.json per ticket. The JSON files are
@@ -79,6 +84,18 @@ output. Never claim tests pass without running them.
   `clarification` rather than guessing.
 - Validate untrusted data (anything read from disk or supplied by a user)
   with the validation module before using it as a typed object.
+- Planner providers (`PlannerPort`) only draft plans. Their output is
+  untrusted and goes through `validatePlanDraft`; the planner service alone
+  decides `status`/`clarification`, so no provider can mark a plan `ready`
+  while information is missing. Plans cite ticket requirement IDs for steps,
+  acceptance criteria and dependencies, never invented requirements.
+- Label plan provenance honestly: `generatedBy.method` is `rule_based` for
+  deterministic logic and `model` only for an actual AI model. Rule-based
+  rationales must say they come from rules.
+- Planning has no side effects: it does not execute steps, write files or
+  change projects. Providers that call external services (such as a future
+  Claude provider) live in `src/adapters`, are injected by `cli`, and are
+  replaced by fakes in tests.
 - No `any`. Prefer `readonly` data and `as const` tables.
 - Every new module gets unit tests in `tests/`. Tests must not touch the
   network or real user directories; use fakes and virtual paths. This is
