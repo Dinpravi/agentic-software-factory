@@ -878,7 +878,9 @@ src/factory/validation/       Core, provider-independent (no Node.js I/O)
   files.ts                    language detection, decoding, malformed-output checks
   syntax.ts                   built-in JSON and HTML structural checks
   test-policy.ts              test discovery, static screening, package.json scripts, TAP parsing
-  acceptance.ts               maps test evidence to acceptance criteria
+  acceptance.ts               maps test evidence to acceptance criteria (only
+                              from test files the execution created or
+                              modified; others are regression checks)
   result.ts                   status decision and result schema (honesty rules)
   id.ts, errors.ts, index.ts
 src/factory/runs/repository.ts  Reads and writes runs/ (results, records, reports)
@@ -1068,14 +1070,51 @@ Every acceptance criterion of the executed plan gets a result: `passed`,
 to evidence only through executed test cases that name its ID, for example
 `test('AC2: trims hyphens', ...)`. `AC1` does not match `AC10`.
 
-- **passed:** at least one test case naming the criterion ran and every
-  such case passed. The evidence lists the cases and the test file.
-- **failed:** a test case naming the criterion ran and failed.
+- **passed:** at least one test case naming the criterion ran, in a test
+  file this execution created or modified, and every such case passed. The
+  evidence lists the cases and the test file.
+- **failed:** such a test case ran and failed.
 - **unverified:** anything else, with a reason:
   - tests were not run
+  - the execution created or modified no test file
   - the policy refused them
   - they timed out
-  - no test case names the criterion
+  - no such test case names the criterion
+
+File existence, syntax checks and Claude's statements never make a
+criterion `passed`.
+
+#### Acceptance-criteria evidence vs regression-test evidence
+
+Criterion IDs are only unique within one ticket: every ticket starts at
+`AC1`. When several tickets share a workspace, an older test named
+`AC1: at least 10 products are loaded` has nothing to do with a new ticket's
+`AC1: customers can submit enquiries`. Validation therefore splits the
+discovered test files in two (each result in `tests` carries a `scope`):
+
+| | Acceptance-criteria evidence (`current_execution`) | Regression-test evidence (`regression`) |
+| --- | --- | --- |
+| Which files | Test files the selected execution **created or modified** | Every other test file in the workspace |
+| Run? | Yes, under the test policy | Yes, under the same policy (current files run first, so the file limit never drops them) |
+| Can pass or fail a criterion? | Yes, through test cases that name its ID | **Never**, even when its test names cite the same IDs |
+| Effect of a failing test | The test check fails (validation `failed`); a criterion it names fails | The test check fails (validation `failed`): the change broke existing behaviour |
+| Reported as | `test:<file>` checks | `test:<file>` checks whose message starts with "Regression check" |
+
+"Created or modified" comes from the factory's own snapshot comparison in
+the execution result (`files.created`, `files.modified`), never from
+Claude's report. A test file qualifies only if it appears there exactly as
+discovered and, when the record holds a post-execution manifest, the
+manifest lists it as a regular file. Missing or malformed metadata qualifies
+nothing (an execution result without valid file lists is rejected as
+invalid input), so it can never turn an older test into evidence.
+
+The `test.evidence-scope` check lists both groups. When a regression test's
+names cite one of the current criterion IDs, validation adds a warning that
+the identifier belongs to an earlier test file, and the criterion's reason
+names the ignored file. To verify a criterion that is about keeping existing
+behaviour (for example "the catalogue keeps working"), the execution adds or
+updates a test of its own that names that criterion; the regression tests
+still run alongside it.
 
 File existence, syntax checks and Claude's statements never make a
 criterion `passed`.
@@ -1112,6 +1151,10 @@ The controls above reduce risk. They are **not** complete isolation, and
 - Tests are linked to criteria by name. A test that names a criterion but
   checks the wrong thing still counts. Review the evidence for anything that
   matters.
+- Scoping is per file, not per test case. If an execution modifies an older
+  test file, every case in it, including cases written for an earlier
+  ticket, counts for the current criteria with matching IDs. Regression ID
+  warnings come only from test cases that actually ran.
 - Only Node.js-based tests run. Other languages and tools are reported as
   not run or not supported.
 

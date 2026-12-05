@@ -75,9 +75,27 @@ export interface TestCaseResult {
 export const TEST_FILE_STATUSES = ['passed', 'failed', 'timeout', 'error', 'cancelled', 'not_run'] as const;
 export type TestFileStatus = (typeof TEST_FILE_STATUSES)[number];
 
+/**
+ * Why a test file was run, which decides what its results may prove.
+ * - current_execution: the selected execution created or modified the file
+ *   (as observed by the factory's own snapshots). Its executed test cases
+ *   are acceptance-criteria evidence for this ticket.
+ * - regression: any other test file in the workspace (earlier tickets,
+ *   pre-existing tests). It still runs under the test policy, and a failure
+ *   still fails validation, but it never counts as acceptance-criteria
+ *   evidence, even when its test names cite matching IDs such as "AC1".
+ */
+export const TEST_FILE_SCOPES = ['current_execution', 'regression'] as const;
+export type TestFileScope = (typeof TEST_FILE_SCOPES)[number];
+
 export interface TestFileResult {
   /** Workspace-relative test file. */
   readonly file: string;
+  /**
+   * Set on every result the validator produces. Absent only in reports saved
+   * before scoping existed; a result without a scope is never evidence.
+   */
+  readonly scope?: TestFileScope;
   readonly status: TestFileStatus;
   /** Why it was not run, or what went wrong. */
   readonly reason?: string;

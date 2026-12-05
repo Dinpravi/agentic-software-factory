@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assessAcceptanceCriteria } from '../../src/factory/validation/acceptance.js';
+import { assessAcceptanceCriteria, currentExecutionTestFiles, regressionIdWarnings } from '../../src/factory/validation/acceptance.js';
 import { decodeText, findMalformedOutput, isJsonWithComments, languageOf, mayBeEmpty } from '../../src/factory/validation/files.js';
 import { createValidationIdGenerator, isValidationId } from '../../src/factory/validation/id.js';
 import { decideStatus, validateValidationResult } from '../../src/factory/validation/result.js';
@@ -13,7 +13,7 @@ import {
   isTestFile,
   parseTap,
 } from '../../src/factory/validation/test-policy.js';
-import type { AcceptanceCriterion, TestFileResult, ValidationCheck } from '../../src/types/index.js';
+import type { AcceptanceCriterion, TestFileResult, ValidationCheck, WorkspaceManifest } from '../../src/types/index.js';
 import { fixedClock, sequenceRandom } from '../support/fakes.js';
 
 describe('file classification', () => {
@@ -221,6 +221,7 @@ describe('assessAcceptanceCriteria', () => {
   ];
   const run = (status: TestFileResult['status'], cases: [string, boolean][]): TestFileResult => ({
     file: 't.test.js',
+    scope: 'current_execution',
     status,
     exitCode: status === 'passed' ? 0 : 1,
     cases: cases.map(([name, passed]) => ({ name, passed })),
@@ -241,6 +242,113 @@ describe('assessAcceptanceCriteria', () => {
     expect(assessAcceptanceCriteria(criteria, [], false)[0]?.reason).toMatch(/not enabled/);
     expect(assessAcceptanceCriteria(criteria, [], true)[0]?.reason).toMatch(/No test file was run/);
     expect(assessAcceptanceCriteria(criteria, [run('passed', [['other', true]])], true)[0]?.reason).toMatch(/No executed test case names AC1/);
+  });
+});
+
+describe('acceptance evidence scope', () => {
+  const criteria: AcceptanceCriterion[] = [
+    { id: 'AC1', description: 'one', requirementIds: ['R1'] },
+    { id: 'AC2', description: 'two', requirementIds: ['R1'] },
+  ];
+  const file = (
+    name: string,
+    scope: TestFileResult['scope'] | undefined,
+    cases: [string, boolean][],
+    status: TestFileResult['status'] = cases.every(([, p]) => p) ? 'passed' : 'failed',
+  ): TestFileResult => ({
+    file: name,
+    ...(scope !== undefined ? { scope } : {}),
+    status,
+    exitCode: status === 'passed' ? 0 : 1,
+    cases: cases.map(([n, passed]) => ({ name: n, passed })),
+  });
+  const statuses = (results: readonly { id: string; status: string }[]) => results.map((r) => [r.id, r.status]);
+
+  it('A: a passing AC1 test in a regression file leaves AC1 unverified', () => {
+    const results = assessAcceptanceCriteria(
+      criteria,
+      [file('tests/old.test.js', 'regression', [['AC1: products load', true]]), file('tests/new.test.js', 'current_execution', [['AC2: two', true]])],
+      true,
+    );
+    expect(statuses(results)).toEqual([['AC1', 'unverified'], ['AC2', 'passed']]);
+    expect(results[0]?.evidence).toEqual([]);
+    expect(results[0]?.reason).toMatch(/No executed test case names AC1 in a test file created or modified by this execution/);
+    expect(results[0]?.reason).toMatch(/tests\/old\.test\.js also names AC1, but it was not created or modified by this execution/);
+  });
+
+  it('B: a passing AC1 test in a current-execution file passes AC1', () => {
+    const results = assessAcceptanceCriteria(criteria, [file('tests/new.test.js', 'current_execution', [['AC1: one', true]])], true);
+    expect(results[0]).toMatchObject({ status: 'passed', evidence: ['Test "AC1: one" in tests/new.test.js passed when run (exit code 0).'] });
+  });
+
+  it('C: when both files cite AC1, only the current file contributes evidence', () => {
+    const results = assessAcceptanceCriteria(
+      criteria,
+      [file('tests/new.test.js', 'current_execution', [['AC1: one', true]]), file('tests/old.test.js', 'regression', [['AC1: products load', false]])],
+      true,
+    );
+    // The failing regression case neither fails nor supports AC1.
+    expect(results[0]).toMatchObject({ status: 'passed', evidence: ['Test "AC1: one" in tests/new.test.js passed when run (exit code 0).'] });
+  });
+
+  it('treats results without a scope as regression checks (fail closed)', () => {
+    const results = assessAcceptanceCriteria(criteria, [file('tests/legacy.test.js', undefined, [['AC1: one', true]])], true);
+    expect(results[0]).toMatchObject({ status: 'unverified', evidence: [] });
+    expect(results[0]?.reason).toMatch(/created or modified no test file/);
+  });
+
+  it('explains a current test file that did not run', () => {
+    const results = assessAcceptanceCriteria(criteria, [file('tests/new.test.js', 'current_execution', [], 'not_run')], true);
+    expect(results[0]?.reason).toMatch(/No test file created or modified by this execution was run/);
+  });
+
+  it('warns once per regression file that cites current criterion IDs', () => {
+    const warnings = regressionIdWarnings(criteria, [
+      file('tests/old.test.js', 'regression', [['AC1: x', true], ['[ac2] y', true], ['AC10 z', true]]),
+      file('tests/other.test.js', 'regression', [['no ids', true]]),
+      file('tests/new.test.js', 'current_execution', [['AC1: one', true]]),
+    ]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/^tests\/old\.test\.js cites AC1, AC2 in its test names, but it was not created or modified by this execution/);
+    expect(warnings[0]).toMatch(/belong to an earlier test file/);
+  });
+
+  describe('currentExecutionTestFiles', () => {
+    const discovered = ['tests/new.test.js', 'tests/old.test.js'];
+    const manifest = (paths: readonly string[]): WorkspaceManifest => ({
+      root: '/virtual/ws',
+      entries: Object.fromEntries(paths.map((p) => [p, { kind: 'file', size: 1, fingerprint: 'f' }])),
+      skippedDirs: [],
+    });
+    const scoped = (changes: unknown, m: WorkspaceManifest | null = manifest(discovered)) => [...currentExecutionTestFiles(changes, discovered, m)].sort();
+
+    it('selects created and modified test files', () => {
+      expect(scoped({ created: ['tests/new.test.js', 'src/app.js'], modified: [], deleted: [] })).toEqual(['tests/new.test.js']);
+      expect(scoped({ created: [], modified: ['tests/old.test.js'], deleted: [] })).toEqual(['tests/old.test.js']);
+    });
+
+    it('E: never selects anything from missing or malformed file metadata', () => {
+      for (const changes of [undefined, null, 'tests/old.test.js', [], {}, { created: 'tests/old.test.js' }, { created: [42, null, { path: 'tests/old.test.js' }] }]) {
+        expect(scoped(changes)).toEqual([]);
+      }
+      // Paths that are not exactly the discovered workspace-relative path.
+      const variants = ['./tests/old.test.js', '/virtual/ws/tests/old.test.js', 'tests/../tests/old.test.js', 'TESTS/old.test.js', 'tests\\old.test.js', ' tests/old.test.js'];
+      expect(scoped({ created: variants, modified: variants, deleted: [] })).toEqual([]);
+      // Deleted files never count.
+      expect(scoped({ created: [], modified: [], deleted: ['tests/old.test.js'] })).toEqual([]);
+    });
+
+    it('requires the post-execution manifest to list the file as a regular file', () => {
+      const changes = { created: ['tests/new.test.js'], modified: [], deleted: [] };
+      expect(scoped(changes, manifest([]))).toEqual([]);
+      const linked: WorkspaceManifest = { root: '/virtual/ws', entries: { 'tests/new.test.js': { kind: 'symlink', target: 'x', resolved: null } }, skippedDirs: [] };
+      expect(scoped(changes, linked)).toEqual([]);
+      expect(scoped(changes, null)).toEqual(['tests/new.test.js']);
+    });
+
+    it('is not fooled by object prototype keys', () => {
+      expect([...currentExecutionTestFiles({ created: ['constructor', '__proto__'], modified: [] }, ['constructor', '__proto__'], manifest([]))]).toEqual([]);
+    });
   });
 });
 
