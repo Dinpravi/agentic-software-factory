@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaultDeps, defaultPlanDeps, defaultTicketDeps, runCli } from './run.js';
+import { defaultDeps, defaultExecutionDeps, defaultPlanDeps, defaultTicketDeps, runCli } from './run.js';
 
 // Compiled location is <root>/dist/cli/index.js, so the project root is two levels up.
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -21,6 +21,7 @@ const exitCode = await runCli(process.argv.slice(2), {
   deps: defaultDeps,
   tickets: defaultTicketDeps,
   planning: defaultPlanDeps,
+  execution: defaultExecutionDeps,
   signal: interrupt.signal,
   stdout: (text) => process.stdout.write(`${text}\n`),
   stderr: (text) => process.stderr.write(`${text}\n`),

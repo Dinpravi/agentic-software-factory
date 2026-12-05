@@ -23,7 +23,7 @@ const VERSION_MAX_OUTPUT_BYTES = 64 * 1024;
  * excerpts are redacted.
  */
 export interface ClaudeDiagnostics {
-  readonly stage: 'availability' | 'planning';
+  readonly stage: 'availability' | 'planning' | 'execution';
   readonly result: 'ok' | ClaudeFailureKind;
   readonly cliVersion?: string;
   readonly exitCode?: number | null;
@@ -83,7 +83,32 @@ export function buildClaudeArgs(settings: ClaudeCodeSettings, schema: unknown): 
   ];
 }
 
-function outcomeDiagnostics(outcome: ProcessOutcome, env: InterpretContext['env']): Partial<ClaudeDiagnostics> {
+/** Shared by the planner and the executor: runs `claude --version` once and reports it. */
+export async function checkClaudeAvailability(options: {
+  readonly settings: ClaudeCodeSettings;
+  readonly runner: ProcessRunnerPort;
+  readonly cwd: string;
+  readonly env: InterpretContext['env'];
+  readonly ctx: InterpretContext;
+  readonly report: (d: ClaudeDiagnostics) => void;
+  readonly signal?: AbortSignal;
+}): Promise<{ ok: true; version: string } | { ok: false; error: ClaudeFailure }> {
+  const { settings, runner, cwd, env, ctx, signal } = options;
+  const outcome = await runner.run({
+    command: settings.executable,
+    args: ['--version'],
+    cwd,
+    env,
+    timeoutMs: Math.min(VERSION_TIMEOUT_MS, settings.timeoutMs),
+    maxOutputBytes: VERSION_MAX_OUTPUT_BYTES,
+    ...(signal ? { signal } : {}),
+  });
+  const version = interpretVersionOutcome(outcome, ctx);
+  options.report({ stage: 'availability', result: version.ok ? 'ok' : version.error.kind, ...outcomeDiagnostics(outcome, env), ...(version.ok ? { cliVersion: version.version } : {}) });
+  return version;
+}
+
+export function outcomeDiagnostics(outcome: ProcessOutcome, env: InterpretContext['env']): Partial<ClaudeDiagnostics> {
   if (outcome.kind === 'not_found' || outcome.kind === 'spawn_error') return {};
   const stderr = excerpt(outcome.stderr, env);
   return {
@@ -121,17 +146,7 @@ export function createClaudeCodePlanner(options: ClaudeCodePlannerOptions): Plan
       }
 
       if (cliVersion === undefined) {
-        const outcome = await runner.run({
-          command: settings.executable,
-          args: ['--version'],
-          cwd,
-          env,
-          timeoutMs: Math.min(VERSION_TIMEOUT_MS, settings.timeoutMs),
-          maxOutputBytes: VERSION_MAX_OUTPUT_BYTES,
-          ...(signal ? { signal } : {}),
-        });
-        const version = interpretVersionOutcome(outcome, ctx);
-        report({ stage: 'availability', result: version.ok ? 'ok' : version.error.kind, ...outcomeDiagnostics(outcome, env), ...(version.ok ? { cliVersion: version.version } : {}) });
+        const version = await checkClaudeAvailability({ settings, runner, cwd, env, ctx, report, ...(signal ? { signal } : {}) });
         if (!version.ok) return fail(version.error);
         cliVersion = version.version;
       }

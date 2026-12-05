@@ -68,7 +68,7 @@ export function formatPlan(plan: ImplementationPlan): string {
   return lines.join('\n');
 }
 
-function formatDiagnostics(d: ClaudeDiagnostics): string {
+export function formatDiagnostics(d: ClaudeDiagnostics): string {
   const parts = Object.entries(d)
     .filter(([, v]) => v !== undefined)
     .map(([k, v]) => `${k}=${typeof v === 'string' ? JSON.stringify(v) : String(v)}`);

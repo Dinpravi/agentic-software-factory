@@ -27,20 +27,34 @@ src/
               interface), service.ts (planTicket orchestration and
               readiness), input-validation.ts, plan-validation.ts,
               errors.ts, rule-based-provider.ts (deterministic provider).
+    execution/  Execution engine, provider-independent: port.ts
+              (ExecutionPort), service.ts (executePlan: decides status),
+              input-validation.ts, workspace.ts (prepareWorkspace isolation
+              checks, observeWorkspace), reconcile.ts (report vs observed
+              changes), validation.ts (report/result schemas), id.ts
+              (E-<date>-<hex> IDs), errors.ts.
   adapters/   Ports (interfaces) plus Node.js implementations:
               filesystem.ts (FileSystemPort for checks, FileStoragePort for
               reading/writing files), clock.ts, random.ts, runtime.ts,
               process.ts (ProcessRunnerPort: spawn without a shell, timeout,
-              AbortSignal, output cap, SIGTERM then SIGKILL). fs-errors.ts
-              holds Node-free helpers that core code may import.
-    claude-code/  PlannerPort backed by the local Claude Code CLI:
+              AbortSignal, output cap, SIGTERM then SIGKILL), workspace.ts
+              (WorkspaceInspectorPort: realpath and lstat-based snapshots
+              that never follow symlinks). fs-errors.ts holds Node-free
+              helpers that core code may import.
+    claude-code/  PlannerPort and ExecutionPort backed by the local
+              Claude Code CLI. Planning:
               prompt.ts (system prompt, stdin prompt, PlanDraft JSON
               schema), response.ts (envelope parsing, failure
               classification), provider.ts (createClaudeCodePlanner,
-              CLI arguments). It implements a port defined in
-              factory/planner, so it imports that port's types (type-only).
+              CLI arguments). Execution: execution-prompt.ts (rules, stdin
+              prompt, ExecutionReport schema), execution-response.ts
+              (report and permission denials), executor.ts
+              (createClaudeCodeExecutor, buildExecutorArgs). They implement
+              ports defined in factory/, so they import those ports' types
+              (type-only).
   safety/     Guardrails: path containment, workspace isolation, secret
-              redaction (redact.ts), and later command allowlists. Every
+              redaction (redact.ts), credential file names
+              (sensitive-files.ts), and later command allowlists. Every
               write that comes from ticket or model input goes through here.
   types/      Shared type definitions only. No runtime code.
 tests/        Vitest unit tests (`*.test.ts`), mirroring src modules.
@@ -48,6 +62,10 @@ tests/        Vitest unit tests (`*.test.ts`), mirroring src modules.
               failOn), fixedClock, sequenceRandom, makeTicket,
               fakeProvider/makeDraft for planner tests, and
               FakeProcessRunner/claudeResult for process and Claude tests.
+              workspace.ts: MemoryTree (virtual file tree with symlinks for
+              the real inspector), factoryTree, noExecutionDeps.
+              execution.ts: makePlan, makeReport, fakeExecutor,
+              succeedingExecutor, executionDeps, setup.
   setup/      no-io.ts guard (see conventions).
 workspace/    Runtime: target project checkouts. Git-ignored contents.
 tickets/      Stored tickets, one <id>.json per ticket. The JSON files are
@@ -69,6 +87,7 @@ are injected by `cli`. `types` imports nothing.
 | `npm test`                         | Run the Vitest suite once              |
 | `npm run health`                   | Build, then run the health check       |
 | `npm run check`                    | typecheck + build + test               |
+| `node dist/cli/index.js execute <id> --provider claude` | Plan and execute a ticket in the workspace (uses Claude Code) |
 
 Run `npm run check` before declaring any change complete, and report its real
 output. Never claim tests pass without running them.
@@ -101,9 +120,24 @@ output. Never claim tests pass without running them.
   deterministic logic and `model` only for an actual AI model. Rule-based
   rationales must say they come from rules.
 - Planning has no side effects: it does not execute steps, write files or
-  change projects. Providers that call external services (such as a future
-  Claude provider) live in `src/adapters`, are injected by `cli`, and are
-  replaced by fakes in tests.
+  change projects. Providers that call external services (such as the
+  Claude Code provider) live in `src/adapters`, are injected by `cli`, and
+  are replaced by fakes in tests.
+- Execution providers (`ExecutionPort`) only implement a plan and report
+  on it. Their report is untrusted: it goes through
+  `validateExecutionReport`, and the execution service alone decides the
+  status by reconciling it with workspace changes it observes itself.
+  Never report `completed` from an exit code or a provider's claim alone.
+  Only a `ready` plan is executed; otherwise the result is
+  `needs_clarification`. Every result says
+  `independentValidation: "not_performed"`: execution is not validation.
+- Execution runs only in the configured `workspaceDir` (no second workspace
+  setting), after `prepareWorkspace` has checked it: canonical realpath, not
+  the factory or inside `src/`, `tests/`, `.git/`, ...; no overlap with
+  tickets/runs; no symlinks escaping it; no credential files in it. The
+  protected factory files are fingerprinted before and after each run, and
+  any change fails it (`factory_modified`). Walks use `lstat` and never
+  follow symlinks.
 - External processes run only through `ProcessRunnerPort` (argument arrays,
   `shell: false`, always a timeout and an output cap). Never build a shell
   command string, and never put ticket or model text in arguments; send it
@@ -114,6 +148,14 @@ output. Never claim tests pass without running them.
   `--allowedTools`, `--add-dir` or `--mcp-config` to planning. It uses the
   user's own Claude Code login; the factory never reads or requires an API
   key.
+- The Claude Code executor runs `claude -p` with the workspace as `cwd` and
+  exactly the file tools `Read,Write,Edit,Glob,Grep`, plus `--restricted`,
+  `--permission-mode acceptEdits`, `--permission-prompts none`,
+  `--strict-mcp-config` and `--disable-slash-commands`. Never give it Bash or
+  any shell, web or agent tools, MCP servers, `--add-dir`,
+  `--dangerously-skip-permissions`, `--allowedTools` or
+  `bypassPermissions`. If a plan needs more, Claude must report the step as
+  blocked; do not widen permissions.
 - Anything shown from an external process (stderr excerpts, diagnostics)
   goes through `safety/redact.ts` first. Never log prompts, ticket contents
   or environment values.
@@ -136,17 +178,20 @@ output. Never claim tests pass without running them.
    `.env*` files are git-ignored; only `.env.example` (no real values) is tracked.
 2. **No external API calls** from this foundation. Any future network adapter
    must be explicit, injectable, disabled in tests, and documented. The
-   only one today is the Claude Code planner. It is opt-in
-   (`--provider claude` or `FACTORY_PLANNER_PROVIDER=claude`) and talks to
-   Claude only through the user's local `claude` CLI; it is never used by
-   default or in tests.
+   only ones today are the Claude Code planner and executor. They are
+   opt-in (`plan --provider claude` or `FACTORY_PLANNER_PROVIDER=claude`;
+   `execute --provider claude`, which is required), talk to Claude only
+   through the user's local `claude` CLI, and are never used by default or
+   in tests.
 3. **Workspace isolation.** The factory writes only inside `workspace/`,
    `runs/` and `tickets/`. Never write to `src/` or the project root at
    runtime. Resolve paths from ticket/model input with
    `safety/paths.resolveWithin` before use. Stored files never overwrite
    existing ones (exclusive create); IDs used as file names must match a
-   strict pattern (see `TICKET_ID_PATTERN`). Config validation rejects runtime
-   directories that overlap `src/` or contain the project root.
+   strict pattern (see `TICKET_ID_PATTERN`, `EXECUTION_ID_PATTERN`). Config
+   validation rejects runtime directories that overlap `src/` or contain the
+   project root. Claude Code may change files only in the workspace; the
+   execution service verifies that afterwards.
 4. **No destructive operations** (force pushes, `rm -rf` outside `workspace/`,
    history rewrites) without explicit human approval.
 5. **Honest reporting.** Report the actual results of builds and tests,
@@ -158,5 +203,13 @@ Environment variables (all optional): `FACTORY_WORKSPACE_DIR`,
 `FACTORY_TICKETS_DIR`, `FACTORY_RUNS_DIR`, `FACTORY_LOG_LEVEL`, and for
 planning `FACTORY_PLANNER_PROVIDER`, `FACTORY_CLAUDE_EXECUTABLE`,
 `FACTORY_CLAUDE_TIMEOUT_MS`, `FACTORY_CLAUDE_MODEL`,
-`FACTORY_CLAUDE_MAX_BUDGET_USD` (validated by `loadPlannerConfig`). See
+`FACTORY_CLAUDE_MAX_BUDGET_USD` (validated by `loadPlannerConfig`), and for
+execution `FACTORY_CLAUDE_EXECUTION_TIMEOUT_MS` and
+`FACTORY_CLAUDE_EXECUTION_MAX_BUDGET_USD` (validated by
+`loadExecutionConfig`, which shares the executable and model settings). See
 `.env.example` and `src/factory/config.ts`.
+
+CLI: `factory execute <ticket-id> --provider claude [--planner ...] [--json]`
+exits 0 completed, 1 failed/error, 2 usage, 3 needs_clarification,
+4 blocked, 5 partially_completed, 130 cancelled, and saves the result to
+`runs/<execution-id>.json`.

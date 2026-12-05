@@ -4,8 +4,10 @@ import { nodeFileSystem } from '../adapters/filesystem.js';
 import { cryptoRandom } from '../adapters/random.js';
 import { nodeProcessRunner } from '../adapters/process.js';
 import { nodeRuntime } from '../adapters/runtime.js';
+import { nodeWorkspaceInspector } from '../adapters/workspace.js';
 import { loadConfig, type Env } from '../factory/config.js';
 import { formatHealthReport, runHealthCheck, type HealthDeps } from '../factory/health.js';
+import { runExecuteCommand, type ExecutionCliDeps } from './execute-commands.js';
 import { runPlanCommand, type PlanCliDeps } from './plan-commands.js';
 import { runTicketCommand, type TicketCliDeps } from './ticket-commands.js';
 
@@ -17,6 +19,7 @@ export interface CliContext {
   readonly deps: HealthDeps;
   readonly tickets: TicketCliDeps;
   readonly planning: PlanCliDeps;
+  readonly execution: ExecutionCliDeps;
   /** Aborted when the user interrupts (Ctrl+C); cancels long-running work. */
   readonly signal?: AbortSignal;
   readonly stdout: (text: string) => void;
@@ -32,12 +35,14 @@ Commands:
   ticket list [--json]       List stored tickets
   plan <ticket-id> [--provider rule-based|claude] [--fallback] [--json]
                              Plan a stored ticket (prints the plan; writes nothing)
+  execute <ticket-id> --provider claude [--planner rule-based|claude] [--json]
+                             Plan a ticket and implement it in the workspace
   help                       Show this message`;
 
 /**
  * Executes a CLI invocation and returns the process exit code.
  * Kept free of `process` access so it can be tested directly.
- * Synchronous commands return a number; `plan` returns a promise.
+ * Synchronous commands return a number; `plan` and `execute` return a promise.
  */
 export function runCli(argv: readonly string[], ctx: CliContext): number | Promise<number> {
   const [command, ...rest] = argv;
@@ -57,6 +62,8 @@ export function runCli(argv: readonly string[], ctx: CliContext): number | Promi
       return runTicketCommand(rest, ctx);
     case 'plan':
       return runPlanCommand(rest, ctx);
+    case 'execute':
+      return runExecuteCommand(rest, ctx);
     case undefined:
     case 'help':
     case '--help':
@@ -87,4 +94,11 @@ export const defaultPlanDeps: PlanCliDeps = {
   clock: systemClock,
   processRunner: nodeProcessRunner,
   claudeWorkDir: os.tmpdir(),
+};
+
+/** Execution dependencies: workspace inspection and execution IDs. */
+export const defaultExecutionDeps: ExecutionCliDeps = {
+  inspector: nodeWorkspaceInspector,
+  fs: nodeFileSystem,
+  random: cryptoRandom,
 };
