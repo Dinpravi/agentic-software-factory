@@ -1,6 +1,7 @@
 import type {
   ExecutionFailureKind,
   ExecutionReport,
+  ExecutionUsage,
   ImplementationPlan,
   Result,
   Ticket,
@@ -29,6 +30,8 @@ export interface ExecutionProviderOutput {
   readonly report: ExecutionReport;
   /** Provider observations for humans, e.g. tool calls that were denied. */
   readonly notes: readonly string[];
+  /** Usage and cost the provider reported, if any. Untrusted: sanitised by the service. */
+  readonly usage?: ExecutionUsage;
 }
 
 /**

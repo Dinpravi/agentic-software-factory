@@ -2,17 +2,20 @@ import path from 'node:path';
 import type { FileStoragePort } from '../../adapters/filesystem.js';
 import { fsErrorCode } from '../../adapters/fs-errors.js';
 import { resolveWithin } from '../../safety/paths.js';
-import type { ExecutionRecord, ExecutionResult, Result, Ticket, ValidationIssue, ValidationResult } from '../../types/index.js';
+import type { ExecutionRecord, ExecutionResult, Result, Ticket, TicketReport, ValidationIssue, ValidationResult } from '../../types/index.js';
 import { isExecutionId } from '../execution/id.js';
 import { validateExecutionRecord } from '../execution/record.js';
 import { validateExecutionResult } from '../execution/validation.js';
+import { isReportId } from '../reporting/id.js';
 import { isValidationId } from '../validation/id.js';
+import { validateValidationResult } from '../validation/result.js';
 
 /**
  * Run artifacts in the runs directory, one file each, never overwritten:
  * - `<executionId>.json`          ExecutionResult
  * - `<executionId>.record.json`   ExecutionRecord (plan + workspace manifest)
  * - `<validationId>.json`         ValidationResult
+ * - `<reportId>.json`, `<reportId>.md`  TicketReport and its Markdown rendering
  */
 export type RunsErrorCode = 'not_found' | 'invalid_id' | 'corrupt' | 'exists' | 'io';
 
@@ -62,6 +65,44 @@ export class RunsRepository {
     return this.writeNew(`${result.validationId}${JSON_SUFFIX}`, result);
   }
 
+  /** Saves a report as JSON and Markdown (both exclusive). Returns both paths. */
+  saveReport(report: TicketReport, markdown: string): Result<{ json: string; markdown: string }, RunsError> {
+    if (!isReportId(report.reportId)) return failure('invalid_id', `"${report.reportId}" is not a report ID.`);
+    const json = this.writeNew(`${report.reportId}${JSON_SUFFIX}`, report);
+    if (!json.ok) return json;
+    const md = this.writeNewText(`${report.reportId}.md`, markdown);
+    if (!md.ok) return md;
+    return { ok: true, value: { json: json.value, markdown: md.value } };
+  }
+
+  getValidationResult(validationId: string): Result<ValidationResult, RunsError> {
+    if (!isValidationId(validationId)) return failure('invalid_id', `"${validationId}" is not a valid validation ID.`);
+    const data = this.readJson(`${validationId}${JSON_SUFFIX}`, `Validation ${validationId}`);
+    if (!data.ok) return data;
+    const valid = validateValidationResult(data.value);
+    if (!valid.ok) return failure('corrupt', `${validationId}${JSON_SUFFIX} is not a valid validation report.`, valid.error);
+    if (valid.value.validationId !== validationId) return failure('corrupt', `${validationId}${JSON_SUFFIX} contains validation ${valid.value.validationId}.`);
+    return valid;
+  }
+
+  /**
+   * Validation reports for a ticket, newest first. Files that cannot be read
+   * or validated are reported in `skipped`, never silently used.
+   */
+  findValidations(ticketId: string): Result<{ validations: ValidationResult[]; skipped: SkippedRunFile[] }, RunsError> {
+    const names = this.listIds(isValidationId);
+    if (!names.ok) return names;
+    const validations: ValidationResult[] = [];
+    const skipped: SkippedRunFile[] = [];
+    for (const id of names.value) {
+      const loaded = this.getValidationResult(id);
+      if (!loaded.ok) skipped.push({ file: `${id}${JSON_SUFFIX}`, reason: loaded.error.message });
+      else if (loaded.value.ticketId === ticketId) validations.push(loaded.value);
+    }
+    validations.sort((a, b) => b.completedAt.localeCompare(a.completedAt) || b.validationId.localeCompare(a.validationId));
+    return { ok: true, value: { validations, skipped } };
+  }
+
   getExecutionResult(executionId: string): Result<ExecutionResult, RunsError> {
     if (!isExecutionId(executionId)) return failure('invalid_id', `"${executionId}" is not a valid execution ID.`);
     const data = this.readJson(`${executionId}${JSON_SUFFIX}`, `Execution ${executionId}`);
@@ -87,31 +128,43 @@ export class RunsRepository {
    * or validated are reported in `skipped`, never silently used.
    */
   findExecutions(ticketId: string): Result<{ executions: ExecutionResult[]; skipped: SkippedRunFile[] }, RunsError> {
-    let names: string[];
-    try {
-      names = this.fs.listFiles(this.runsDir);
-    } catch (error) {
-      if (fsErrorCode(error) === 'ENOENT') return { ok: true, value: { executions: [], skipped: [] } };
-      return failure('io', `Could not list ${this.runsDir}${fsErrorCode(error) ? ` (${fsErrorCode(error)})` : ''}.`);
-    }
+    const names = this.listIds(isExecutionId);
+    if (!names.ok) return names;
     const executions: ExecutionResult[] = [];
     const skipped: SkippedRunFile[] = [];
-    for (const name of names.sort()) {
-      if (!name.endsWith(JSON_SUFFIX) || name.endsWith(RECORD_SUFFIX)) continue;
-      const id = name.slice(0, -JSON_SUFFIX.length);
-      if (!isExecutionId(id)) continue;
+    for (const id of names.value) {
       const loaded = this.getExecutionResult(id);
-      if (!loaded.ok) skipped.push({ file: name, reason: loaded.error.message });
+      if (!loaded.ok) skipped.push({ file: `${id}${JSON_SUFFIX}`, reason: loaded.error.message });
       else if (loaded.value.ticketId === ticketId) executions.push(loaded.value);
     }
     executions.sort((a, b) => b.completedAt.localeCompare(a.completedAt) || b.executionId.localeCompare(a.executionId));
     return { ok: true, value: { executions, skipped } };
   }
 
+  /** IDs of `<id>.json` files in the runs directory that `isId` accepts, sorted. A missing directory has none. */
+  private listIds(isId: (value: string) => boolean): Result<string[], RunsError> {
+    let names: string[];
+    try {
+      names = this.fs.listFiles(this.runsDir);
+    } catch (error) {
+      if (fsErrorCode(error) === 'ENOENT') return { ok: true, value: [] };
+      return failure('io', `Could not list ${this.runsDir}${fsErrorCode(error) ? ` (${fsErrorCode(error)})` : ''}.`);
+    }
+    const ids = names
+      .filter((name) => name.endsWith(JSON_SUFFIX) && !name.endsWith(RECORD_SUFFIX))
+      .map((name) => name.slice(0, -JSON_SUFFIX.length))
+      .filter((id) => isId(id));
+    return { ok: true, value: ids.sort() };
+  }
+
   private writeNew(name: string, data: unknown): Result<string, RunsError> {
+    return this.writeNewText(name, `${JSON.stringify(data, null, 2)}\n`);
+  }
+
+  private writeNewText(name: string, text: string): Result<string, RunsError> {
     const file = resolveWithin(this.runsDir, name);
     try {
-      this.fs.writeTextFileExclusive(file, `${JSON.stringify(data, null, 2)}\n`);
+      this.fs.writeTextFileExclusive(file, text);
       return { ok: true, value: file };
     } catch (error) {
       const code = fsErrorCode(error);

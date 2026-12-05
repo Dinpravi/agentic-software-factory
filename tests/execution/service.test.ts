@@ -97,6 +97,28 @@ describe('executePlan: success', () => {
   });
 });
 
+describe('executePlan: provider-reported usage', () => {
+  const executorWithUsage = (tree: MemoryTree, usage: unknown) =>
+    fakeExecutor((req) => {
+      tree.write(path.join(req.workspaceDir, 'src', 'csv.ts'), 'export const csv = 1;');
+      tree.write(path.join(req.workspaceDir, 'tests', 'csv.test.ts'), 'test');
+      return { ok: true, value: { report: makeReport(), notes: [], usage } };
+    });
+
+  it('records the usage the provider reported, keeping only plausible numbers', async () => {
+    const { result } = await run((t) => executorWithUsage(t, { source: 'provider_reported', costUsd: 0.25, inputTokens: 100, outputTokens: -5, numTurns: 1.5 }));
+    expect(result.usage).toEqual({ source: 'provider_reported', costUsd: 0.25, inputTokens: 100 });
+    expect(validateExecutionResult(result).ok).toBe(true);
+  });
+
+  it('records no usage when none was reported', async () => {
+    const { result } = await run((t) => succeedingExecutor(t));
+    expect(result.usage).toBeUndefined();
+    const { result: junk } = await run((t) => executorWithUsage(t, 'free'));
+    expect(junk.usage).toBeUndefined();
+  });
+});
+
 describe('executePlan: refusals before execution', () => {
   it('returns needs_clarification for a plan that is not ready, without touching the workspace or provider', async () => {
     const ticket = makeTicket(vagueTicketFields());

@@ -1,5 +1,5 @@
 import type { ExecutionPort } from '../../factory/execution/port.js';
-import type { ClaudeCodeSettings, ExecutionReport } from '../../types/index.js';
+import type { ClaudeCodeSettings, ExecutionReport, ExecutionUsage } from '../../types/index.js';
 import type { ProcessRunnerPort } from '../process.js';
 import { EXECUTION_SYSTEM_PROMPT, EXECUTION_TOOLS, buildExecutionPrompt, buildExecutionReportSchema } from './execution-prompt.js';
 import { executionContext, interpretExecutionOutcome } from './execution-response.js';
@@ -11,7 +11,21 @@ import {
   refuseUnsafeArgs,
   type ClaudeDiagnostics,
 } from './provider.js';
-import type { ClaudeFailure, InterpretContext } from './response.js';
+import type { ClaudeFailure, ClaudeResultEnvelope, InterpretContext } from './response.js';
+
+/** The usage Claude Code reported in its result envelope; undefined when it reported none. */
+export function usageFrom(envelope: ClaudeResultEnvelope): ExecutionUsage | undefined {
+  const fields = {
+    costUsd: envelope.costUsd,
+    inputTokens: envelope.inputTokens,
+    outputTokens: envelope.outputTokens,
+    cacheReadInputTokens: envelope.cacheReadInputTokens,
+    cacheCreationInputTokens: envelope.cacheCreationInputTokens,
+    numTurns: envelope.numTurns,
+  };
+  const present = Object.entries(fields).filter(([, v]) => v !== undefined);
+  return present.length === 0 ? undefined : { source: 'provider_reported', ...Object.fromEntries(present) };
+}
 
 export interface ClaudeCodeExecutorOptions {
   readonly settings: ClaudeCodeSettings;
@@ -119,8 +133,9 @@ export function createClaudeCodeExecutor(options: ClaudeCodeExecutorOptions): Ex
         ...(envelope?.numTurns !== undefined ? { numTurns: envelope.numTurns } : {}),
       });
       if (!interpreted.ok) return fail(interpreted.error);
+      const usage = usageFrom(interpreted.envelope);
       // Unvalidated on purpose: executePlan validates and reconciles it.
-      return { ok: true, value: { report: interpreted.report as ExecutionReport, notes: interpreted.notes } };
+      return { ok: true, value: { report: interpreted.report as ExecutionReport, notes: interpreted.notes, ...(usage ? { usage } : {}) } };
     },
   };
 }

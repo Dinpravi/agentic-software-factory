@@ -50,7 +50,8 @@ describe('Claude Code executor: invocation', () => {
   it('runs claude in the workspace with file tools only and the prompt on stdin', async () => {
     const { runner, executor } = setup(exited(claudeResult(makeReport())));
     const result = await executor.execute(await request());
-    expect(result).toEqual({ ok: true, value: { report: makeReport(), notes: [] } });
+    // The envelope's total_cost_usd and num_turns are passed on as provider-reported usage.
+    expect(result).toEqual({ ok: true, value: { report: makeReport(), notes: [], usage: { source: 'provider_reported', costUsd: 0.0421, numTurns: 2 } } });
     expect(runner.calls).toHaveLength(2);
     expect(runner.calls[0]?.args).toEqual(['--version']);
     const call = runner.calls[1];

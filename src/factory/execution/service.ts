@@ -7,6 +7,7 @@ import {
   type ExecutionResult,
   type ExecutionSafety,
   type ExecutionStatus,
+  type ExecutionUsage,
   type FactoryConfig,
   type ObservedFileChanges,
   type Result,
@@ -55,6 +56,27 @@ interface Outcome {
 
 const NO_CHANGES: ObservedFileChanges = { created: [], modified: [], deleted: [] };
 
+const USAGE_COUNTS = ['inputTokens', 'outputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens', 'numTurns'] as const;
+const MAX_USAGE_COUNT = 1e12;
+const MAX_USAGE_COST_USD = 1e6;
+
+/**
+ * Keeps only plausible, well-typed usage numbers the provider reported.
+ * Nothing is estimated: a missing or implausible value is left out.
+ */
+export function sanitizeUsage(value: unknown): ExecutionUsage | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const raw = value as Record<string, unknown>;
+  const out: Record<string, number> = {};
+  const cost = raw.costUsd;
+  if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && cost < MAX_USAGE_COST_USD) out.costUsd = cost;
+  for (const key of USAGE_COUNTS) {
+    const n = raw[key];
+    if (typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < MAX_USAGE_COUNT) out[key] = n;
+  }
+  return Object.keys(out).length === 0 ? undefined : { source: 'provider_reported', ...out };
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -90,6 +112,7 @@ export async function executePlan(
   const executionId = deps.generateId();
   const startedAt = deps.clock.now().toISOString();
   let safety: ExecutionSafety | undefined;
+  let usage: ExecutionUsage | undefined;
   const safetyNotes: string[] = [];
 
   const finish = (outcome: Outcome): Result<ExecutionResult, ExecutionError> => {
@@ -115,6 +138,7 @@ export async function executePlan(
       diagnostics: [...safetyNotes, ...(outcome.diagnostics ?? [])],
       ...(outcome.error ? { error: outcome.error } : {}),
       ...(safety !== undefined ? { safety } : {}),
+      ...(usage !== undefined ? { usage } : {}),
       independentValidation: 'not_performed',
     };
     const valid = validateExecutionResult(result);
@@ -240,6 +264,7 @@ export async function executePlan(
     });
   }
 
+  usage = sanitizeUsage(provided.value.usage);
   const notes = Array.isArray(provided.value.notes) ? provided.value.notes.filter((n): n is string => typeof n === 'string' && n.trim() !== '') : [];
   let report: unknown;
   try {

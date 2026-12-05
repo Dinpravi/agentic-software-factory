@@ -11,6 +11,7 @@ import { loadConfig, type Env } from '../factory/config.js';
 import { formatHealthReport, runHealthCheck, type HealthDeps } from '../factory/health.js';
 import { runExecuteCommand, type ExecutionCliDeps } from './execute-commands.js';
 import { runPlanCommand, type PlanCliDeps } from './plan-commands.js';
+import { runReportCommand } from './report-commands.js';
 import { runSafetyCommand } from './safety-commands.js';
 import { runValidateCommand, type ValidationCliDeps } from './validate-commands.js';
 import { runTicketCommand, type TicketCliDeps } from './ticket-commands.js';
@@ -46,6 +47,8 @@ Commands:
                              Plan a ticket and implement it in the workspace
   validate <ticket-id> [--execution <id>] [--run-tests] [--json]
                              Independently validate an executed ticket
+  report <ticket-id> [--execution <id>] [--format markdown|json]
+                             Report a ticket's lifecycle (saved to the runs directory)
   help                       Show this message`;
 
 /**
@@ -77,6 +80,8 @@ export function runCli(argv: readonly string[], ctx: CliContext): number | Promi
       return runExecuteCommand(rest, ctx);
     case 'validate':
       return runValidateCommand(rest, ctx);
+    case 'report':
+      return runReportCommand(rest, ctx);
     case undefined:
     case 'help':
     case '--help':

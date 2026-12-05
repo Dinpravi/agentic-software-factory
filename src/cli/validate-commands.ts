@@ -7,6 +7,7 @@ import type { WorkspaceInspectorPort } from '../adapters/workspace.js';
 import type { WorkspaceReaderPort } from '../factory/validation/port.js';
 import { loadConfig, loadValidationConfig, type Env } from '../factory/config.js';
 import { RunsRepository } from '../factory/runs/repository.js';
+import { selectDefaultExecution } from '../factory/runs/select.js';
 import { FileTicketRepository, formatValidationIssues } from '../factory/tickets/index.js';
 import { createValidationIdGenerator, describeValidationError, validateExecution } from '../factory/validation/index.js';
 import type { ExecutionResult, ValidationResult, ValidationStatus } from '../types/index.js';
@@ -160,9 +161,8 @@ export async function runValidateCommand(args: readonly string[], ctx: ValidateC
     }
     for (const skipped of found.value.skipped) ctx.stderr(`Skipped ${skipped.file}: ${skipped.reason}`);
     // The newest execution that changed files; else the newest one (which then has nothing to validate).
-    const changedFiles = (e: ExecutionResult) => e.files.created.length + e.files.modified.length + e.files.deleted.length > 0;
-    const latest = found.value.executions.find(changedFiles) ?? found.value.executions[0];
-    if (latest !== undefined && latest !== found.value.executions[0]) {
+    const { execution: latest, skippedNewer } = selectDefaultExecution(found.value.executions);
+    if (latest !== undefined && skippedNewer) {
       ctx.stderr(`Using execution ${latest.executionId}, the latest that changed files (newer executions changed nothing).`);
     }
     if (latest === undefined) {
