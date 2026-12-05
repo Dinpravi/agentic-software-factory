@@ -2,6 +2,8 @@ import path from 'node:path';
 import type { FileSystemPort } from '../../src/adapters/filesystem.js';
 import { createWorkspaceInspector, type InspectorFs, type WorkspaceInspectorPort } from '../../src/adapters/workspace.js';
 import type { ExecutionCliDeps } from '../../src/cli/execute-commands.js';
+import type { ValidationCliDeps } from '../../src/cli/validate-commands.js';
+import { createWorkspaceReader, type ReaderFs } from '../../src/adapters/validation/workspace-reader.js';
 import { fsError, sequenceRandom } from './fakes.js';
 
 type Node =
@@ -38,6 +40,14 @@ export class MemoryTree {
     const abs = path.resolve(p);
     this.mkdir(path.dirname(abs));
     this.nodes.set(abs, { type: 'file', data: encoder.encode(content), mtimeMs: this.clock++ });
+    return this;
+  }
+
+  /** Writes raw bytes (e.g. invalid UTF-8). */
+  writeBytes(p: string, data: Uint8Array): this {
+    const abs = path.resolve(p);
+    this.mkdir(path.dirname(abs));
+    this.nodes.set(abs, { type: 'file', data, mtimeMs: this.clock++ });
     return this;
   }
 
@@ -131,6 +141,26 @@ export class MemoryTree {
     realpath: (p) => this.realpath(p),
   };
 
+  /** ReaderFs for the real workspace reader: lstat, and reads that refuse a final symlink (like O_NOFOLLOW). */
+  readerFs(): ReaderFs {
+    return {
+      lstat: (p) => this.fs.lstat(p),
+      readNoFollow: (p, maxBytes) => {
+        const node = this.nodes.get(path.resolve(p));
+        if (this.unreadable.has(path.resolve(p))) throw fsError('EACCES', p);
+        if (node === undefined) throw fsError('ENOENT', p);
+        if (node.type === 'link') throw fsError('ELOOP', p);
+        if (node.type !== 'file') throw fsError('ENOTFILE', p);
+        return node.data.slice(0, maxBytes + 1);
+      },
+    };
+  }
+
+  /** Every file path and its content, for checking that nothing changed. */
+  dump(): string {
+    return JSON.stringify([...this.nodes].map(([k, n]) => [k, n.type === 'file' ? new TextDecoder().decode(n.data) : n.type === 'link' ? `-> ${n.target}` : 'dir']));
+  }
+
   /** The real inspector walking this tree. */
   inspector(): WorkspaceInspectorPort {
     return createWorkspaceInspector(this.fs);
@@ -174,4 +204,15 @@ export function factoryTree(root: string): MemoryTree {
 export function noExecutionDeps(): ExecutionCliDeps {
   const tree = new MemoryTree();
   return { inspector: tree.inspector(), fs: tree.fileSystem(), random: sequenceRandom() };
+}
+
+/** Validation deps for CLI tests that never reach validation. */
+export function noValidationDeps(tree: MemoryTree = new MemoryTree()): ValidationCliDeps {
+  return {
+    reader: createWorkspaceReader(tree.readerFs()),
+    random: sequenceRandom(),
+    nodeExecutable: '/virtual/bin/node',
+    nodeFlags: new Set(['--permission', '--allow-fs-read']),
+    loadTypeScript: () => Promise.resolve(undefined),
+  };
 }

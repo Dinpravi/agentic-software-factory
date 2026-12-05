@@ -10,6 +10,7 @@ import {
   type ExecutionConfig,
   type PlannerConfig,
   type PlannerProviderName,
+  type ValidationConfig,
 } from '../types/index.js';
 
 /**
@@ -227,4 +228,25 @@ export function loadExecutionConfig(
   const maxBudgetUsd = readBudget(env, EXECUTION_ENV_KEYS.claudeMaxBudgetUsd, issues);
   if (issues.length > 0) return { ok: false, issues };
   return { ok: true, config: { claude: claudeSettings(executable, timeoutMs, model, maxBudgetUsd) } };
+}
+
+/** Environment variables for `factory validate`. */
+export const VALIDATION_ENV_KEYS = {
+  testTimeoutMs: 'FACTORY_VALIDATION_TEST_TIMEOUT_MS',
+} as const;
+
+export const DEFAULT_VALIDATION_TEST_TIMEOUT_MS = 120_000;
+export const MAX_VALIDATION_TEST_TIMEOUT_MS = 1_800_000;
+
+/**
+ * Validation settings. Whether tests run at all is not configurable here:
+ * it is an explicit per-run choice (`factory validate --run-tests`).
+ */
+export function loadValidationConfig(
+  env: Env,
+): { readonly ok: true; readonly config: ValidationConfig } | { readonly ok: false; readonly issues: readonly ConfigIssue[] } {
+  const issues: Issues = [];
+  const testTimeoutMs = readTimeout(env, VALIDATION_ENV_KEYS.testTimeoutMs, DEFAULT_VALIDATION_TEST_TIMEOUT_MS, MAX_VALIDATION_TEST_TIMEOUT_MS, issues);
+  if (issues.length > 0) return { ok: false, issues };
+  return { ok: true, config: { testTimeoutMs } };
 }

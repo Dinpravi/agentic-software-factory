@@ -4,11 +4,14 @@ import { nodeFileSystem } from '../adapters/filesystem.js';
 import { cryptoRandom } from '../adapters/random.js';
 import { nodeProcessRunner } from '../adapters/process.js';
 import { nodeRuntime } from '../adapters/runtime.js';
+import { loadInstalledTypeScript } from '../adapters/validation/syntax-validator.js';
+import { nodeWorkspaceReader } from '../adapters/validation/workspace-reader.js';
 import { nodeWorkspaceInspector } from '../adapters/workspace.js';
 import { loadConfig, type Env } from '../factory/config.js';
 import { formatHealthReport, runHealthCheck, type HealthDeps } from '../factory/health.js';
 import { runExecuteCommand, type ExecutionCliDeps } from './execute-commands.js';
 import { runPlanCommand, type PlanCliDeps } from './plan-commands.js';
+import { runValidateCommand, type ValidationCliDeps } from './validate-commands.js';
 import { runTicketCommand, type TicketCliDeps } from './ticket-commands.js';
 
 export interface CliContext {
@@ -20,6 +23,7 @@ export interface CliContext {
   readonly tickets: TicketCliDeps;
   readonly planning: PlanCliDeps;
   readonly execution: ExecutionCliDeps;
+  readonly validation: ValidationCliDeps;
   /** Aborted when the user interrupts (Ctrl+C); cancels long-running work. */
   readonly signal?: AbortSignal;
   readonly stdout: (text: string) => void;
@@ -37,12 +41,14 @@ Commands:
                              Plan a stored ticket (prints the plan; writes nothing)
   execute <ticket-id> --provider claude [--planner rule-based|claude] [--json]
                              Plan a ticket and implement it in the workspace
+  validate <ticket-id> [--execution <id>] [--run-tests] [--json]
+                             Independently validate an executed ticket
   help                       Show this message`;
 
 /**
  * Executes a CLI invocation and returns the process exit code.
  * Kept free of `process` access so it can be tested directly.
- * Synchronous commands return a number; `plan` and `execute` return a promise.
+ * Synchronous commands return a number; `plan`, `execute` and `validate` return a promise.
  */
 export function runCli(argv: readonly string[], ctx: CliContext): number | Promise<number> {
   const [command, ...rest] = argv;
@@ -64,6 +70,8 @@ export function runCli(argv: readonly string[], ctx: CliContext): number | Promi
       return runPlanCommand(rest, ctx);
     case 'execute':
       return runExecuteCommand(rest, ctx);
+    case 'validate':
+      return runValidateCommand(rest, ctx);
     case undefined:
     case 'help':
     case '--help':
@@ -101,4 +109,16 @@ export const defaultExecutionDeps: ExecutionCliDeps = {
   inspector: nodeWorkspaceInspector,
   fs: nodeFileSystem,
   random: cryptoRandom,
+};
+
+/**
+ * Validation dependencies. Syntax checks and approved tests run with the
+ * factory's own Node.js (never one from the workspace or PATH).
+ */
+export const defaultValidationDeps: ValidationCliDeps = {
+  reader: nodeWorkspaceReader,
+  random: cryptoRandom,
+  nodeExecutable: process.execPath,
+  nodeFlags: process.allowedNodeEnvironmentFlags,
+  loadTypeScript: loadInstalledTypeScript,
 };

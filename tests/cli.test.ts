@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { runCli, type CliContext } from '../src/cli/run.js';
 import type { HealthReport } from '../src/types/index.js';
 import { noProcessRunner } from './support/process.js';
-import { noExecutionDeps } from './support/workspace.js';
+import { noExecutionDeps, noValidationDeps } from './support/workspace.js';
 import { MemoryFileStorage, fixedClock, sequenceRandom } from './support/fakes.js';
 
 const ROOT = path.resolve('/virtual/factory');
@@ -19,6 +19,7 @@ function makeContext(env: Record<string, string> = {}) {
     tickets: { storage: new MemoryFileStorage(), clock: fixedClock(), random: sequenceRandom() },
     planning: { storage: new MemoryFileStorage(), clock: fixedClock(), processRunner: noProcessRunner(), claudeWorkDir: '/virtual/tmp' },
     execution: noExecutionDeps(),
+    validation: noValidationDeps(),
     deps: {
       fs: { isDirectory: (p) => dirs.includes(p), isWritable: (p) => dirs.includes(p) },
       runtime: { nodeVersion: '24.0.0' },
