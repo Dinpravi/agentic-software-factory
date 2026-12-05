@@ -16,7 +16,7 @@ import { fixedClock, sequenceRandom } from '../support/fakes.js';
 import { draftProvider, makeDraft } from '../support/planner.js';
 import { FakeProcessRunner, VERSION_OK, claudeResult, exited } from '../support/process.js';
 import { DEMO_1_TICKET, makeTicket } from '../support/tickets.js';
-import { fakeTests, makeExecutionResult, tap, validationDeps } from '../support/validation.js';
+import { ev, fakeTests, makeExecutionResult, tap, validationDeps } from '../support/validation.js';
 import { factoryTree } from '../support/workspace.js';
 
 /** The full ticket used in Demo 1 (8 requirements, 6 acceptance criteria). */
@@ -71,7 +71,7 @@ describe('rule-based planning of the Demo 1 regression fixture', () => {
       ['S4', ['R1', 'R3']],
     ]);
     expect(p.steps[3]?.description).toBe(
-      'Add automated tests that check the ticket\'s acceptance criteria AC1, AC2, AC3; name each test case after the criterion it checks (for example "AC1: ...").',
+      `Add automated tests that check the ticket's acceptance criteria AC1, AC2, AC3; give each test case that verifies a criterion an evidence declaration in its name (for example "[evidence ${p.ticket.id} AC1] ..."); a criterion ID alone is not evidence.`,
     );
   });
 
@@ -262,7 +262,7 @@ describe('Claude Code planner prompt with ticket-stated criteria', () => {
 });
 
 describe('end to end: ticket criterion IDs reach independent validation', () => {
-  it('validates the ticket\'s AC1-AC3 by tests that name them', async () => {
+  it('validates the ticket\'s AC1-AC3 by tests that declare them for this ticket', async () => {
     const ticket = ticketFrom(DEMO_1_TICKET);
     const p = await plan(ticket);
     const tree = factoryTree(FACTORY_ROOT);
@@ -270,7 +270,7 @@ describe('end to end: ticket criterion IDs reach independent validation', () => 
       'src/home.js': 'export const home = () => "Apex";\n',
       'tests/home.test.js':
         "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { home } from '../src/home.js';\n" +
-        "test('AC1: Homepage renders successfully', () => { assert.equal(home(), 'Apex'); });\n",
+        `test('${ev('AC1', 'Homepage renders successfully', ticket.id)}', () => { assert.equal(home(), 'Apex'); });\n`,
     };
     for (const [rel, content] of Object.entries(files)) tree.write(path.join(WORKSPACE, rel), content);
     const execution = makeExecutionResult({ created: Object.keys(files).sort(), modified: [], deleted: [] }, p, { ticketId: ticket.id });
@@ -278,7 +278,11 @@ describe('end to end: ticket criterion IDs reach independent validation', () => 
     if (!snapshot.ok) throw new Error('snapshot failed');
     const record = buildExecutionRecord(execution, p, snapshot.value);
     const tests = fakeTests(() =>
-      exited(tap([['AC1: Homepage renders successfully', true], ['AC2: Navigation links work', true], ['AC3: Three featured products are displayed', false]])),
+      exited(tap([
+        [ev('AC1', 'Homepage renders successfully', ticket.id), true],
+        [ev('AC2', 'Navigation links work', ticket.id), true],
+        [ev('AC3', 'Three featured products are displayed', ticket.id), false],
+      ])),
     );
     const result = await validateExecution({ ticket, execution, record }, factoryConfig(), validationDeps(tree, { tests }), { runTests: true, testTimeoutMs: 60_000 });
     if (!result.ok) throw new Error(result.error.message);

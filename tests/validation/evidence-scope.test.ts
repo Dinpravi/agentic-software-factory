@@ -3,7 +3,7 @@ import { validateExecution, type ValidateOptions } from '../../src/factory/valid
 import { validateValidationResult } from '../../src/factory/validation/result.js';
 import type { ExecutionRecord, ObservedFileChanges, ValidationResult } from '../../src/types/index.js';
 import { exited } from '../support/process.js';
-import { GOOD_FILES, fakeTests, setupValidation, tap, validationDeps, type ValidationSetup } from '../support/validation.js';
+import { GOOD_FILES, ev, fakeTests, setupValidation, tap, validationDeps, type ValidationSetup } from '../support/validation.js';
 
 /**
  * Acceptance-criteria evidence is scoped to the test files the selected
@@ -46,7 +46,7 @@ describe('validateExecution: acceptance evidence is scoped to the execution', ()
     const setup = await setupValidation({ files: WORKSPACE_FILES, changes: CHANGES });
     const { result } = await validate(setup, {
       [OLD]: [['AC1: at least 10 products are loaded', true]],
-      [CURRENT]: [['AC2: uses UTF-8', true]],
+      [CURRENT]: [[ev('AC2', 'uses UTF-8'), true]],
     });
     expect(criterion(result, 'AC1')).toMatchObject({ status: 'unverified', evidence: [] });
     expect(criterion(result, 'AC1')?.reason).toMatch(/tests\/old\.test\.js also names AC1, but it was not created or modified by this execution/);
@@ -58,9 +58,9 @@ describe('validateExecution: acceptance evidence is scoped to the execution', ()
 
   it('B: a passing AC1 test in a test file the execution created verifies AC1', async () => {
     const setup = await setupValidation();
-    const { result } = await validate(setup, { [CURRENT]: [['AC1: exports filtered rows', true], ['AC2: uses UTF-8', true]] });
+    const { result } = await validate(setup, { [CURRENT]: [[ev('AC1', 'exports filtered rows'), true], [ev('AC2', 'uses UTF-8'), true]] });
     expect(result.status).toBe('passed');
-    expect(criterion(result, 'AC1')).toMatchObject({ status: 'passed', evidence: [`Test "AC1: exports filtered rows" in ${CURRENT} passed when run (exit code 0).`] });
+    expect(criterion(result, 'AC1')).toMatchObject({ status: 'passed', evidence: [`Test "${ev('AC1', 'exports filtered rows')}" in ${CURRENT} passed when run (exit code 0); it declares evidence for AC1.`] });
     expect(testResult(result, CURRENT)?.scope).toBe('current_execution');
     expect(result.warnings).toEqual([]);
   });
@@ -68,20 +68,21 @@ describe('validateExecution: acceptance evidence is scoped to the execution', ()
   it('B: a test file the execution modified also counts as current evidence', async () => {
     const setup = await setupValidation({ files: WORKSPACE_FILES, changes: { ...CHANGES, modified: [OLD] } });
     const { result } = await validate(setup, {
-      [OLD]: [['AC1: at least 10 products are loaded', true]],
-      [CURRENT]: [['AC2: uses UTF-8', true]],
+      [OLD]: [['AC1: at least 10 products are loaded', true], [ev('AC1', 'stores a submitted enquiry'), true]],
+      [CURRENT]: [[ev('AC2', 'uses UTF-8'), true]],
     });
     expect(testResult(result, OLD)?.scope).toBe('current_execution');
-    expect(criterion(result, 'AC1')).toMatchObject({ status: 'passed', evidence: [expect.stringContaining(OLD)] });
+    // Only the declared case counts; the plain "AC1: ..." name in the same file does not.
+    expect(criterion(result, 'AC1')).toMatchObject({ status: 'passed', evidence: [expect.stringContaining('stores a submitted enquiry')] });
   });
 
   it('C: when an older and a current file both cite AC1, only the current one contributes evidence', async () => {
     const setup = await setupValidation({ files: WORKSPACE_FILES, changes: CHANGES });
     const { result } = await validate(setup, {
       [OLD]: [['AC1: at least 10 products are loaded', true]],
-      [CURRENT]: [['AC1: exports filtered rows', true], ['AC2: uses UTF-8', true]],
+      [CURRENT]: [[ev('AC1', 'exports filtered rows'), true], [ev('AC2', 'uses UTF-8'), true]],
     });
-    expect(criterion(result, 'AC1')?.evidence).toEqual([`Test "AC1: exports filtered rows" in ${CURRENT} passed when run (exit code 0).`]);
+    expect(criterion(result, 'AC1')?.evidence).toEqual([`Test "${ev('AC1', 'exports filtered rows')}" in ${CURRENT} passed when run (exit code 0); it declares evidence for AC1.`]);
     expect(result.status).toBe('passed');
     expect(result.warnings).toHaveLength(1);
   });
@@ -90,7 +91,7 @@ describe('validateExecution: acceptance evidence is scoped to the execution', ()
     const setup = await setupValidation({ files: WORKSPACE_FILES, changes: CHANGES });
     const { result } = await validate(setup, {
       [OLD]: [['AC1: at least 10 products are loaded', false]],
-      [CURRENT]: [['AC1: exports filtered rows', true], ['AC2: uses UTF-8', true]],
+      [CURRENT]: [[ev('AC1', 'exports filtered rows'), true], [ev('AC2', 'uses UTF-8'), true]],
     });
     expect(criterion(result, 'AC1')).toMatchObject({ status: 'passed', evidence: [expect.stringContaining(CURRENT)] });
     expect(check(result, `test:${OLD}`)).toMatchObject({ status: 'failed', basis: 'tested' });
@@ -101,7 +102,7 @@ describe('validateExecution: acceptance evidence is scoped to the execution', ()
     const setup = await setupValidation({ files: WORKSPACE_FILES, changes: CHANGES });
     const { result, calls } = await validate(setup, {
       [OLD]: [['AC1: at least 10 products are loaded', true]],
-      [CURRENT]: [['AC1: exports filtered rows', true], ['AC2: uses UTF-8', true]],
+      [CURRENT]: [[ev('AC1', 'exports filtered rows'), true], [ev('AC2', 'uses UTF-8'), true]],
     });
     // Current files run first, so the test-file limit can never drop them.
     expect(calls).toEqual([CURRENT, OLD]);
@@ -124,7 +125,7 @@ describe('validateExecution: acceptance evidence is scoped to the execution', ()
     const setup = await setupValidation({ files: WORKSPACE_FILES, changes });
     const { result, calls } = await validate(setup, {
       [OLD]: [['AC1: at least 10 products are loaded', true]],
-      [CURRENT]: [['AC1: exports filtered rows', true], ['AC2: uses UTF-8', true]],
+      [CURRENT]: [[ev('AC1', 'exports filtered rows'), true], [ev('AC2', 'uses UTF-8'), true]],
     });
     expect(calls.sort()).toEqual([CURRENT, OLD]);
     expect(result.tests.every((t) => t.scope === 'regression')).toBe(true);
@@ -151,7 +152,7 @@ describe('validateExecution: acceptance evidence is scoped to the execution', ()
     });
     const { result } = await validate(setup, {
       [OLD]: [['AC1: at least 10 products are loaded', true]],
-      [CURRENT]: [['AC2: uses UTF-8', true]],
+      [CURRENT]: [[ev('AC2', 'uses UTF-8'), true]],
     });
     expect(testResult(result, OLD)?.scope).toBe('regression');
     expect(criterion(result, 'AC1')).toMatchObject({ status: 'unverified', evidence: [] });
@@ -165,11 +166,36 @@ describe('validateExecution: acceptance evidence is scoped to the execution', ()
     const record: ExecutionRecord = { ...setup.record, workspaceAfter: manifest === null ? null : { ...manifest, entries } };
     const { result } = await validate(setup, {
       [OLD]: [['AC1: at least 10 products are loaded', true]],
-      [CURRENT]: [['AC2: uses UTF-8', true]],
+      [CURRENT]: [[ev('AC2', 'uses UTF-8'), true]],
     }, record);
     expect(testResult(result, OLD)?.scope).toBe('regression');
     expect(criterion(result, 'AC1')).toMatchObject({ status: 'unverified', evidence: [] });
     // The inconsistency itself is also reported.
     expect(check(result, 'workspace.since-execution')?.status).toBe('failed');
+  });
+
+  it('false mapping: an executed "AC1: ..." test written for other work does not verify this ticket\'s AC1', async () => {
+    const setup = await setupValidation();
+    const { result } = await validate(setup, { [CURRENT]: [['AC1: Customer can submit enquiries', true], [ev('AC2', 'uses UTF-8'), true]] });
+    expect(criterion(result, 'AC1')).toMatchObject({ status: 'unverified', evidence: [] });
+    expect(criterion(result, 'AC1')?.reason).toMatch(/names AC1 without an evidence declaration/);
+    expect(result.status).toBe('partially_passed');
+  });
+
+  it('cross-ticket: a current test declaring another ticket\'s AC1 is ignored and reported in the warnings', async () => {
+    const setup = await setupValidation();
+    const other = ev('AC1', 'submits an enquiry', 'T-20261205-0000000000ff');
+    const { result } = await validate(setup, { [CURRENT]: [[other, true], [ev('AC2', 'uses UTF-8'), true]] });
+    expect(criterion(result, 'AC1')).toMatchObject({ status: 'unverified', evidence: [] });
+    expect(result.warnings).toContain(
+      `Test "${other}" in ${CURRENT} was not used as acceptance-criteria evidence for AC1: it declares evidence for another ticket (T-20261205-0000000000ff), not ${setup.ticket.id}.`,
+    );
+  });
+
+  it('invalid metadata: a declaration naming a criterion the plan does not have is ignored', async () => {
+    const setup = await setupValidation();
+    const { result } = await validate(setup, { [CURRENT]: [[ev(['AC1', 'AC3'], 'exports and more'), true], [ev('AC2', 'uses UTF-8'), true]] });
+    expect(criterion(result, 'AC1')).toMatchObject({ status: 'unverified' });
+    expect(result.warnings.some((w) => w.includes('AC3, which is not an acceptance criterion of'))).toBe(true);
   });
 });

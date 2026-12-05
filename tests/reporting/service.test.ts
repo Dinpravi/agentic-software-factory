@@ -8,7 +8,7 @@ import { defaultSafetyEngine } from '../../src/safety/engine.js';
 import type { TicketReport, ValidationResult } from '../../src/types/index.js';
 import { exited } from '../support/process.js';
 import { makeTicket } from '../support/tickets.js';
-import { EXEC_ID, setupValidation, tap } from '../support/validation.js';
+import { EXEC_ID, ev, setupValidation, tap } from '../support/validation.js';
 import { REPORT_ID, RUNS, TICKETS, reportDeps, reportFixture, validateFixture, type ReportFixture } from '../support/reporting.js';
 
 function report(fixture: ReportFixture, options: { executionId?: string } = {}, deps: Partial<ReportDeps> = {}): TicketReport {
@@ -17,8 +17,8 @@ function report(fixture: ReportFixture, options: { executionId?: string } = {}, 
   return result.value;
 }
 
-const failingTests = () => exited(tap([['AC1: exports filtered rows', false], ['AC2: uses UTF-8', true]]), { exitCode: 1 });
-const onlyAc1 = () => exited(tap([['AC1: exports filtered rows', true]]));
+const failingTests = () => exited(tap([[ev('AC1', 'exports filtered rows'), false], [ev('AC2', 'uses UTF-8'), true]]), { exitCode: 1 });
+const onlyAc1 = () => exited(tap([[ev('AC1', 'exports filtered rows'), true]]));
 
 /** A Safety Engine whose ticket assessment is fixed, to check where the decision comes from. */
 function fixedSafety(decision: 'allowed' | 'blocked' | 'requires_review'): SafetyEngine & { calls: number } {

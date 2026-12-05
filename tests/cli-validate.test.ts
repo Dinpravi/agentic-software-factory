@@ -8,7 +8,7 @@ import type { ValidationResult } from '../src/types/index.js';
 import { FACTORY_ROOT, WORKSPACE } from './support/execution.js';
 import { MemoryFileStorage, fixedClock, fsError, sequenceRandom } from './support/fakes.js';
 import { FakeProcessRunner, VERSION_OK, claudeResult, exited } from './support/process.js';
-import { EXEC_ID, GOOD_FILES, setupValidation, tap, type ValidationSetup } from './support/validation.js';
+import { EXEC_ID, GOOD_FILES, ev, setupValidation, tap, type ValidationSetup } from './support/validation.js';
 import { noValidationDeps } from './support/workspace.js';
 
 const TICKETS = path.join(FACTORY_ROOT, 'tickets');
@@ -21,7 +21,7 @@ type Respond = (req: ProcessRunRequest) => ProcessOutcome;
 
 /** node --check passes; node test files pass both criteria. */
 const nodeOk: Respond = (req) =>
-  req.args.includes('--check') ? exited('') : exited(tap([['AC1: exports filtered rows', true], ['AC2: uses UTF-8', true]]));
+  req.args.includes('--check') ? exited('') : exited(tap([[ev('AC1', 'exports filtered rows'), true], [ev('AC2', 'uses UTF-8'), true]]));
 
 async function makeContext(options: { setup?: ValidationSetup; respond?: Respond; save?: boolean; env?: Record<string, string>; signal?: AbortSignal } = {}) {
   const setup = options.setup ?? (await setupValidation());
@@ -85,14 +85,14 @@ describe('factory validate', () => {
 
   it('exits 1 when a test fails', async () => {
     const { ctx, setup, out } = await makeContext({
-      respond: (req) => (req.args.includes('--check') ? exited('') : exited(tap([['AC1: exports filtered rows', false]]), { exitCode: 1 })),
+      respond: (req) => (req.args.includes('--check') ? exited('') : exited(tap([[ev('AC1', 'exports filtered rows'), false]]), { exitCode: 1 })),
     });
     expect(await runCli(['validate', setup.ticket.id, '--run-tests'], ctx)).toBe(1);
     expect(out.join('\n')).toMatch(/Failed checks:/);
   });
 
   it('exits 5 when only some criteria are verified', async () => {
-    const { ctx, setup } = await makeContext({ respond: (req) => (req.args.includes('--check') ? exited('') : exited(tap([['AC1: only', true]]))) });
+    const { ctx, setup } = await makeContext({ respond: (req) => (req.args.includes('--check') ? exited('') : exited(tap([[ev('AC1', 'only'), true]]))) });
     expect(await runCli(['validate', setup.ticket.id, '--run-tests'], ctx)).toBe(5);
   });
 
@@ -191,7 +191,7 @@ describe('factory validate', () => {
   });
 
   it('prints JSON with --json, still prints when the report cannot be saved, and leaks no secrets', async () => {
-    const { ctx, setup, storage, out, err } = await makeContext({ respond: (req) => (req.args.includes('--check') ? exited('', { stderr: SECRET }) : exited(`${tap([['AC1: a', true], ['AC2: b', true]])}\n${SECRET}`)) });
+    const { ctx, setup, storage, out, err } = await makeContext({ respond: (req) => (req.args.includes('--check') ? exited('', { stderr: SECRET }) : exited(`${tap([[ev('AC1', 'a'), true], [ev('AC2', 'b'), true]])}\n${SECRET}`)) });
     storage.failOn('writeTextFileExclusive', fsError('EACCES'));
     expect(await runCli(['validate', setup.ticket.id, '--run-tests', '--json'], ctx)).toBe(0);
     expect(JSON.parse(out.join('\n'))).toMatchObject({ status: 'passed', evidence: { providerClaimsUsed: false } });

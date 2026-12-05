@@ -6,5 +6,6 @@ export * from './files.js';
 export * from './syntax.js';
 export * from './test-policy.js';
 export * from './acceptance.js';
+export * from './evidence-declaration.js';
 export * from './result.js';
 export * from './service.js';

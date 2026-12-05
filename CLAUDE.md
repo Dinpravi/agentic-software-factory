@@ -44,7 +44,9 @@ src/
               screening, package.json script inspection, TAP parsing),
               acceptance.ts (test evidence -> acceptance criteria, only
               from test files the execution created or modified;
-              currentExecutionTestFiles, regressionIdWarnings), result.ts
+              currentExecutionTestFiles, regressionIdWarnings,
+              evidenceDeclarationWarnings), evidence-declaration.ts
+              ("[evidence <ticket-id> AC1]" parsing and checks), result.ts
               (status decision, result schema and honesty rules), id.ts
               (V-<date>-<hex> IDs), errors.ts.
     runs/     repository.ts: RunsRepository for runs/ (execution results,
@@ -232,8 +234,13 @@ output. Never claim tests pass without running them.
   Claude's claims are not evidence (`evidence.providerClaimsUsed` is always
   `false`). The validation service alone decides the status from its own
   checks. An acceptance criterion is `passed` only with evidence from executed
-  test cases that name its ID; file existence, syntax or Claude's statements
-  never pass a criterion. `passed` needs every criterion passed and no failed
+  test cases that declare it explicitly for the selected ticket
+  (`[evidence <ticket-id> AC1]` in the test name, parsed by
+  `evidence-declaration.ts`; every listed ID must be one of the plan's
+  criteria). A criterion ID alone in a test name is never evidence, and
+  missing, malformed, ambiguous or other-ticket declarations count for
+  nothing. Never interpret assertions to infer coverage; file existence,
+  syntax or Claude's statements never pass a criterion. `passed` needs every criterion passed and no failed
   check. Each check states its basis: `tested`, `static`, `not_tested` or
   `not_supported`. Criterion evidence comes only from test files the
   selected execution created or modified (`scope: "current_execution"`,

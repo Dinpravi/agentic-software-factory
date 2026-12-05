@@ -16,6 +16,7 @@ import {
   type ImplementationPlan,
   type Result,
   type SyntaxVerdict,
+  type TestCaseResult,
   type TestFileResult,
   type TestFileScope,
   type ValidationCheck,
@@ -26,7 +27,7 @@ import {
 } from '../../types/index.js';
 import { manifestToSnapshot } from '../execution/record.js';
 import { diffSnapshots, observeWorkspace, prepareWorkspace, type PreparedWorkspace, type WorkspaceDeps } from '../execution/workspace.js';
-import { assessAcceptanceCriteria, currentExecutionTestFiles, regressionIdWarnings } from './acceptance.js';
+import { assessAcceptanceCriteria, currentExecutionTestFiles, evidenceDeclarationWarnings, regressionIdWarnings } from './acceptance.js';
 import type { ValidationError } from './errors.js';
 import { decodeText, findMalformedOutput, isJsonWithComments, languageOf, mayBeEmpty } from './files.js';
 import { validateValidationInput } from './input-validation.js';
@@ -94,6 +95,14 @@ function unverifiedAll(plan: ImplementationPlan, reason: string): AcceptanceCrit
   return plan.acceptanceCriteria.map((c) => ({ id: c.id, description: c.description, status: 'unverified' as const, evidence: [], reason }));
 }
 
+/**
+ * Test cases from a test process's TAP output, with secret-shaped text in their
+ * names redacted before the names enter results, evidence, warnings or output.
+ */
+function testCases(stdout: string): TestCaseResult[] {
+  return parseTap(stdout).map((c) => ({ ...c, name: redactSecrets(c.name) }));
+}
+
 /** How a finished test process maps to a test file result. */
 function testResultFrom(file: string, command: readonly string[], outcome: ProcessOutcome, timeoutMs: number): TestFileResult {
   const base = { file, command };
@@ -102,13 +111,13 @@ function testResultFrom(file: string, command: readonly string[], outcome: Proce
     case 'spawn_error':
       return { ...base, status: 'error', reason: `The test runner could not be started: ${errorText(outcome.message)}`, cases: [] };
     case 'timeout':
-      return { ...base, status: 'timeout', reason: `Did not finish within ${Math.round(timeoutMs / 1000)} s and was stopped.`, durationMs: outcome.durationMs, cases: parseTap(outcome.stdout), outputExcerpt: excerpt(`${outcome.stdout}\n${outcome.stderr}`) };
+      return { ...base, status: 'timeout', reason: `Did not finish within ${Math.round(timeoutMs / 1000)} s and was stopped.`, durationMs: outcome.durationMs, cases: testCases(outcome.stdout), outputExcerpt: excerpt(`${outcome.stdout}\n${outcome.stderr}`) };
     case 'output_limit':
       return { ...base, status: 'error', reason: `Produced more than ${VALIDATION_LIMITS.maxTestOutputBytes} bytes of output and was stopped.`, durationMs: outcome.durationMs, cases: [], outputExcerpt: excerpt(outcome.stderr) };
     case 'aborted':
       return { ...base, status: 'cancelled', reason: 'Validation was cancelled; the test process was stopped.', durationMs: outcome.durationMs, cases: [] };
     case 'exited': {
-      const cases = parseTap(outcome.stdout);
+      const cases = testCases(outcome.stdout);
       const passed = outcome.exitCode === 0 && outcome.signal === null;
       const failedCases = cases.filter((c) => !c.passed).length;
       const reason = passed
@@ -149,9 +158,10 @@ function testResultFrom(file: string, command: readonly string[], outcome: Proce
  *    the SyntaxCheckerPort; other languages reported as not supported.
  * 5. Tests: discovered and screened; run only with `runTests` and only if
  *    the policy allows, through the TestRunnerPort.
- * 6. Acceptance criteria: passed/failed only from executed tests that cite
- *    them, in test files this execution created or modified; otherwise
- *    unverified. Other test files are regression checks: they run under the
+ * 6. Acceptance criteria: passed/failed only from executed tests that
+ *    declare them explicitly for this ticket ("[evidence <ticket-id> AC1]"
+ *    in the test name), in test files this execution created or modified;
+ *    otherwise unverified. Other test files are regression checks: they run under the
  *    same policy and their failures fail validation, but they are never
  *    evidence for a criterion (criterion IDs repeat across tickets).
  * 7. The workspace and the factory are fingerprinted again to prove that
@@ -214,6 +224,7 @@ export async function validateExecution(
           "The execution provider's status, summary, step reports and file claims were not used as evidence.",
           "File changes come from the factory's own workspace snapshots.",
           'Acceptance-criteria evidence comes only from test files this execution created or modified; other test files are regression checks.',
+          'A test counts for a criterion only through an explicit evidence declaration for this ticket in its name; criterion IDs alone are not evidence.',
           ...extraNotes,
         ],
       },
@@ -287,8 +298,10 @@ export async function validateExecution(
   }
 
   // 6. Acceptance criteria.
-  const criteria = assessAcceptanceCriteria(plan.acceptanceCriteria, tests, runTests);
-  warnings.push(...regressionIdWarnings(plan.acceptanceCriteria, tests));
+  // The plan's criteria were validated against this ticket (validateExecutionRecord), so evidence
+  // declarations are checked against the selected ticket's own criteria.
+  const criteria = assessAcceptanceCriteria(plan.acceptanceCriteria, tests, runTests, ticket.id);
+  warnings.push(...evidenceDeclarationWarnings(plan.acceptanceCriteria, tests, ticket.id), ...regressionIdWarnings(plan.acceptanceCriteria, tests));
   for (const c of criteria) {
     add({
       id: `acceptance:${c.id}`,

@@ -15,6 +15,7 @@ import type {
   TicketRequirement,
   UnresolvedQuestion,
 } from '../../types/index.js';
+import { formatEvidenceDeclaration } from '../validation/evidence-declaration.js';
 import { MAX_PLAN_ITEMS } from './plan-validation.js';
 import type { PlannerPort } from './port.js';
 
@@ -61,6 +62,11 @@ const AREA_PATTERNS: ReadonlyArray<{ area: PlatformAreaId; terms: ReadonlyArray<
 
 function quote(text: string): string {
   return text.length <= QUOTE_LENGTH ? `"${text}"` : `"${text.slice(0, QUOTE_LENGTH - 1).trimEnd()}…"`;
+}
+
+/** How a test step tells the executor to declare acceptance evidence (validation counts only declared tests). */
+function evidenceHint(ticketId: string, exampleId: string): string {
+  return `give each test case that verifies a criterion an evidence declaration in its name (for example "${formatEvidenceDeclaration(ticketId, [exampleId])} ..."); a criterion ID alone is not evidence.`;
 }
 
 function idList(ids: readonly string[]): string {
@@ -330,8 +336,8 @@ function buildDraft(ticket: Ticket, platformAreas: readonly PlatformAreaDefiniti
     steps.push({
       id: `S${steps.length + 1}`,
       description: declared !== undefined
-        ? `Add automated tests that check the ticket's acceptance criteria ${idList(acceptanceCriteria.map((c) => c.id))}; name each test case after the criterion it checks (for example "${acceptanceCriteria[0]?.id ?? 'AC1'}: ...").`
-        : `Add automated tests that check acceptance criteria AC1${acceptanceCriteria.length > 1 ? `–${acceptanceCriteria[acceptanceCriteria.length - 1]?.id ?? ''}` : ''}.`,
+        ? `Add automated tests that check the ticket's acceptance criteria ${idList(acceptanceCriteria.map((c) => c.id))}; ${evidenceHint(ticket.id, acceptanceCriteria[0]?.id ?? 'AC1')}`
+        : `Add automated tests that check acceptance criteria AC1${acceptanceCriteria.length > 1 ? `–${acceptanceCriteria[acceptanceCriteria.length - 1]?.id ?? ''}` : ''}; ${evidenceHint(ticket.id, 'AC1')}`,
       // Tests cover the whole ticket when no criterion could be linked to a requirement.
       requirementIds: cited.length > 0 ? cited : reqs.filter((r) => r.parentId === undefined).map((r) => r.id),
       dependsOn: steps.map((s) => s.id),

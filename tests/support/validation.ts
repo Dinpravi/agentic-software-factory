@@ -3,6 +3,7 @@ import type { ProcessOutcome } from '../../src/adapters/process.js';
 import { createWorkspaceReader } from '../../src/adapters/validation/workspace-reader.js';
 import { buildExecutionRecord } from '../../src/factory/execution/record.js';
 import { WORKSPACE_SNAPSHOT_OPTIONS } from '../../src/factory/execution/workspace.js';
+import { formatEvidenceDeclaration } from '../../src/factory/validation/evidence-declaration.js';
 import { createValidationIdGenerator } from '../../src/factory/validation/id.js';
 import type { SyntaxCheckRequest, SyntaxCheckerPort, SyntaxOutcome, TestRunRequest, TestRunnerPort } from '../../src/factory/validation/port.js';
 import type { ValidationDeps } from '../../src/factory/validation/service.js';
@@ -14,6 +15,13 @@ import { makeTicket } from './tickets.js';
 import { factoryTree, type MemoryTree } from './workspace.js';
 
 export const EXEC_ID = 'E-20261205-0a0b0c0d0e0f';
+/** The ticket of every setupValidation() fixture, so scripted test output can declare evidence for it. */
+export const VALIDATION_TICKET_ID = 'T-20261205-00000000ac0e';
+
+/** A test name declaring acceptance evidence, e.g. "[evidence T-... AC1] exports filtered rows". */
+export function ev(criterionIds: string | readonly string[], text: string, ticketId: string = VALIDATION_TICKET_ID): string {
+  return `${formatEvidenceDeclaration(ticketId, typeof criterionIds === 'string' ? [criterionIds] : criterionIds)} ${text}`;
+}
 export const VALIDATION_ID = 'V-20261205-010203040506';
 
 /** A valid ExecutionResult that observed `files` changed in the virtual workspace. */
@@ -47,8 +55,8 @@ export const GOOD_FILES: Readonly<Record<string, string>> = {
   'src/csv.js': "export function toCsv(rows) {\n  return rows.map((r) => r.join(',')).join('\\n');\n}\n",
   'tests/csv.test.js':
     "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { toCsv } from '../src/csv.js';\n\n" +
-    "test('AC1: exports filtered rows', () => { assert.equal(toCsv([['a', 'b']]), 'a,b'); });\n" +
-    "test('AC2: uses UTF-8', () => { assert.equal(toCsv([['é']]), 'é'); });\n",
+    `test('${ev('AC1', 'exports filtered rows')}', () => { assert.equal(toCsv([['a', 'b']]), 'a,b'); });\n` +
+    `test('${ev('AC2', 'uses UTF-8')}', () => { assert.equal(toCsv([['é']]), 'é'); });\n`,
   'package.json': '{\n  "type": "module",\n  "scripts": { "test": "node --test" }\n}\n',
 };
 
@@ -75,7 +83,7 @@ export async function setupValidation(options: {
   const tree = options.tree ?? factoryTree(FACTORY_ROOT);
   const files = options.files ?? GOOD_FILES;
   for (const [rel, content] of Object.entries(files)) tree.write(path.join(WORKSPACE, rel), content);
-  const ticket = makeTicket();
+  const ticket = makeTicket({ id: VALIDATION_TICKET_ID });
   const plan = await makePlan(ticket);
   const changes = options.changes ?? { created: Object.keys(files).sort(), modified: [], deleted: [] };
   const execution = makeExecutionResult(changes, plan, options.executionOverrides);
@@ -121,7 +129,7 @@ export function fakeTests(respond?: (request: TestRunRequest, tree?: MemoryTree)
     isolationNotes: ['fake runner: nothing is executed'],
     run(request) {
       calls.push(request);
-      const outcome = respond ? respond(request, tree) : exited(tap([['AC1: exports filtered rows', true], ['AC2: uses UTF-8', true]]));
+      const outcome = respond ? respond(request, tree) : exited(tap([[ev('AC1', 'exports filtered rows'), true], [ev('AC2', 'uses UTF-8'), true]]));
       return Promise.resolve({ command: ['/virtual/bin/node', '--permission', request.file], outcome });
     },
   };

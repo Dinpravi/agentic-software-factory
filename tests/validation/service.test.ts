@@ -7,6 +7,7 @@ import { FACTORY_ROOT, WORKSPACE } from '../support/execution.js';
 import { exited } from '../support/process.js';
 import {
   GOOD_FILES,
+  ev,
   VALIDATION_ID,
   fakeSyntax,
   fakeTests,
@@ -48,7 +49,7 @@ describe('validateExecution: a good workspace', () => {
     });
     expect(result.checksFailed).toEqual([]);
     expect(result.acceptanceCriteria.map((c) => [c.id, c.status])).toEqual([['AC1', 'passed'], ['AC2', 'passed']]);
-    expect(result.acceptanceCriteria[0]?.evidence[0]).toMatch(/Test "AC1: exports filtered rows" in tests\/csv\.test\.js passed when run/);
+    expect(result.acceptanceCriteria[0]?.evidence[0]).toBe(`Test "${ev('AC1', 'exports filtered rows')}" in tests/csv.test.js passed when run (exit code 0); it declares evidence for AC1.`);
     expect(tests.calls.map((c) => c.file)).toEqual(['tests/csv.test.js']);
     expect(tests.calls[0]).toMatchObject({ root: WORKSPACE, timeoutMs: 60_000, maxOutputBytes: 1024 * 1024 });
     expect(validateValidationResult(result).ok).toBe(true);
@@ -81,7 +82,7 @@ describe('validateExecution: a good workspace', () => {
 
   it('ignores the provider\'s claims: a glowing report does not make a failing test pass', async () => {
     const setup = await setupValidation();
-    const result = await validate(setup, { tests: fakeTests(() => exited(tap([['AC1: exports filtered rows', false], ['AC2: uses UTF-8', true]]), { exitCode: 1 })) });
+    const result = await validate(setup, { tests: fakeTests(() => exited(tap([[ev('AC1', 'exports filtered rows'), false], [ev('AC2', 'uses UTF-8'), true]]), { exitCode: 1 })) });
     expect(setup.execution.summary).toMatch(/all tests pass/);
     expect(result.status).toBe('failed');
     expect(result.acceptanceCriteria.map((c) => c.status)).toEqual(['failed', 'passed']);
@@ -91,9 +92,9 @@ describe('validateExecution: a good workspace', () => {
 
   it('is partially_passed when only some criteria have test evidence', async () => {
     const setup = await setupValidation();
-    const result = await validate(setup, { tests: fakeTests(() => exited(tap([['AC1: exports filtered rows', true], ['helper works', true]]))) });
+    const result = await validate(setup, { tests: fakeTests(() => exited(tap([[ev('AC1', 'exports filtered rows'), true], ['helper works', true]]))) });
     expect(result.status).toBe('partially_passed');
-    expect(result.acceptanceCriteria[1]).toMatchObject({ status: 'unverified', reason: expect.stringContaining('No executed test case names AC2') });
+    expect(result.acceptanceCriteria[1]).toMatchObject({ status: 'unverified', reason: expect.stringContaining('No executed test in a test file created or modified by this execution declares evidence for AC2') });
   });
 
   it('does not modify workspace files during validation, and proves it', async () => {
@@ -108,7 +109,7 @@ describe('validateExecution: a good workspace', () => {
     const setup = await setupValidation();
     const tests = fakeTests(() => {
       setup.tree.write(path.join(WORKSPACE, 'src', 'csv.js'), 'tampered');
-      return exited(tap([['AC1: x', true], ['AC2: y', true]]));
+      return exited(tap([[ev('AC1', 'x'), true], [ev('AC2', 'y'), true]]));
     });
     const result = await validate(setup, { tests });
     expect(result.status).toBe('failed');
@@ -399,9 +400,32 @@ describe('validateExecution: tests', () => {
   it('redacts secrets from test output', async () => {
     const setup = await setupValidation();
     const secret = 'sk-ant-api03-VALIDATIONSECRET1234567890';
-    const result = await validate(setup, { tests: fakeTests(() => exited(`${tap([['AC1: a', true], ['AC2: b', true]])}\n# leaked ${secret}`)) });
+    const result = await validate(setup, { tests: fakeTests(() => exited(`${tap([[ev('AC1', 'a'), true], [ev('AC2', 'b'), true]])}\n# leaked ${secret}`)) });
     expect(JSON.stringify(result)).not.toContain(secret);
     expect(result.tests[0]?.outputExcerpt).toContain('[REDACTED]');
+  });
+
+  it('redacts secret-shaped text in test names, keeping evidence declarations intact', async () => {
+    const setup = await setupValidation();
+    const secret = ['sk', 'ant', 'api03', 'TESTNAMESECRET1234567890ab'].join('-');
+    const tests = fakeTests(() => exited(tap([[ev('AC1', `uses key ${secret}`), true], [`${secret} [AC2] plain name`, true], [ev('AC2', 'uses UTF-8'), true]])));
+    const result = await validate(setup, { tests });
+    expect(JSON.stringify(result)).not.toContain(secret);
+    expect(result.tests[0]?.cases.map((c) => c.name)).toEqual([ev('AC1', 'uses key [REDACTED]'), '[REDACTED] [AC2] plain name', ev('AC2', 'uses UTF-8')]);
+    // The declaration still parses after redaction, so the criterion keeps its evidence.
+    expect(result.acceptanceCriteria[0]).toMatchObject({
+      status: 'passed',
+      evidence: [`Test "${ev('AC1', 'uses key [REDACTED]')}" in tests/csv.test.js passed when run (exit code 0); it declares evidence for AC1.`],
+    });
+    expect(result.status).toBe('passed');
+  });
+
+  it('redacts test names parsed from a run that timed out', async () => {
+    const setup = await setupValidation();
+    const secret = ['sk', 'ant', 'api03', 'TIMEOUTNAMESECRET1234567890'].join('-');
+    const result = await validate(setup, { tests: fakeTests(() => ({ kind: 'timeout', stdout: tap([[`slow ${secret}`, true]]), stderr: '', durationMs: 60_000 })) });
+    expect(result.tests[0]).toMatchObject({ status: 'timeout', cases: [{ name: 'slow [REDACTED]', passed: true }] });
+    expect(JSON.stringify(result)).not.toContain(secret);
   });
 
   it('reports a runner that cannot start as not tested', async () => {
