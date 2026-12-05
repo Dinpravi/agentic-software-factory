@@ -18,7 +18,8 @@ Security:
 
 Rules for the plan:
 - Use only information in the ticket. Do not invent business requirements, numbers, systems or stakeholders. When something needed is missing, add an unresolved question; when you must presume something, record it as an assumption.
-- Every step, acceptance criterion and dependency must cite the ticket requirement IDs ("R1", "R2", ...) it is based on, using only IDs that exist in the ticket. Acceptance criteria must be derived from those requirements and be verifiable.
+- Every step and dependency must cite the ticket requirement IDs ("R1", "R2", ...) it is based on, using only IDs that exist in the ticket. Implementation steps come from the requirements.
+- Acceptance criteria: if the ticket has an "acceptanceCriteria" list, the plan's acceptance criteria are exactly that list: one entry per ticket criterion, with its "id" unchanged and its "text" copied verbatim as the "description". Do not add, merge, split, reword or renumber criteria, and do not turn requirements into criteria. Cite the requirement IDs each criterion checks; leave "requirementIds" empty when none applies. Only when the ticket has no "acceptanceCriteria" list, derive verifiable criteria from the requirements, each citing at least one requirement ID.
 - Steps must be concrete, actionable engineering work, ordered so that each step only depends on earlier steps ("dependsOn" lists earlier step IDs only). Use IDs S1, S2, ...; AC1, AC2, ... for acceptance criteria; D1, ... for dependencies; A1, ... for assumptions; K1, ... for risks; Q1, ... for unresolved questions.
 - Dependencies are things the work relies on that the ticket states or clearly implies (existing systems, other work). Do not list a dependency without a requirement that supports it.
 - Platform areas: choose zero, one or several of the given areas, each with a confidence and a rationale. Use none when the ticket gives no basis. Set "primary" only when one area clearly dominates.
@@ -42,6 +43,7 @@ export function serializeTicket(ticket: Ticket): string {
     status: ticket.status,
     description: ticket.description,
     requirements: ticket.requirements,
+    ...(ticket.acceptanceCriteria !== undefined ? { acceptanceCriteria: ticket.acceptanceCriteria } : {}),
     clarification: ticket.clarification,
     ...(ticket.classification !== undefined ? { classification: ticket.classification } : {}),
   });
@@ -57,7 +59,7 @@ export function buildPlanningPrompt(ticket: Ticket, platformAreas: readonly Plat
     safeJson(platformAreas.map((a) => ({ id: a.id, label: a.label }))),
     '</platform_areas>',
     '',
-    'The ticket, as JSON. Its "description" is the original text; "requirements" were extracted from it, with the line each starts on.',
+    'The ticket, as JSON. Its "description" is the original text; "requirements" (what to build) and, when present, "acceptanceCriteria" (how the work is checked, with the ticket\'s own IDs) were extracted from it separately, with the line each starts on.',
     '<ticket>',
     serializeTicket(ticket),
     '</ticket>',
@@ -73,8 +75,41 @@ function object(properties: Record<string, JsonSchema>, required: readonly strin
 const text: JsonSchema = { type: 'string' };
 
 /**
+ * Acceptance criteria. The schema is passed as a command-line argument, so it
+ * holds no ticket text: only the ticket's criterion IDs (validated "AC<n>"
+ * values) and their number. The criterion texts reach the model on stdin, in
+ * the ticket JSON, and the planner service checks that each description is
+ * the ticket's own text and that no criterion is missing, added or repeated.
+ * - The ticket states criteria: exactly that many, with those IDs.
+ * - The ticket has an empty criteria section: none (the plan then needs
+ *   clarification instead of failing validation).
+ * - The ticket states none: free, derived from requirements.
+ */
+function acceptanceCriteriaSchema(ticket: Ticket, requirementIds: JsonSchema): JsonSchema {
+  const declared = ticket.acceptanceCriteria;
+  if (declared === undefined) {
+    return { type: 'array', items: object({ id: text, description: text, requirementIds }) };
+  }
+  if (declared.length === 0) {
+    return { type: 'array', maxItems: 0, items: object({ id: text, description: text, requirementIds }) };
+  }
+  return {
+    type: 'array',
+    minItems: declared.length,
+    maxItems: declared.length,
+    items: object({
+      id: { type: 'string', enum: declared.map((c) => c.id) },
+      description: text,
+      requirementIds,
+    }),
+  };
+}
+
+/**
  * JSON Schema for a PlanDraft, passed to `--json-schema` so Claude Code
  * returns structured output. Requirement IDs are limited to the ticket's own.
+ * It is a command-line argument, so it must never contain ticket text: only
+ * generated IDs (R1, AC1, ...), platform area IDs and fixed values.
  * The planner service still validates everything: this schema only steers
  * the model, it is not trusted.
  */
@@ -103,7 +138,7 @@ export function buildPlanDraftSchema(ticket: Ticket, platformAreas: readonly Pla
     ),
     complexity: object({ level: { type: 'string', enum: [...COMPLEXITY_LEVELS] }, rationale: text }),
     steps: { type: 'array', items: object({ id: text, description: text, requirementIds, dependsOn: idList }) },
-    acceptanceCriteria: { type: 'array', items: object({ id: text, description: text, requirementIds }) },
+    acceptanceCriteria: acceptanceCriteriaSchema(ticket, requirementIds),
     dependencies: { type: 'array', items: object({ id: text, description: text, requirementIds }) },
     assumptions: { type: 'array', items: object({ id: text, description: text }) },
     risks: { type: 'array', items: object({ id: text, description: text, requirementIds }) },

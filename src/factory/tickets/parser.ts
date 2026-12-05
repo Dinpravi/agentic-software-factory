@@ -1,10 +1,22 @@
 import type {
   ClarificationReason,
   RequirementSource,
+  TicketAcceptanceCriterion,
   TicketClarification,
   TicketRequirement,
   TitleSource,
 } from '../../types/index.js';
+import {
+  appendToCriterion,
+  criterionDraft,
+  finalizeCriteria,
+  headingName,
+  isAcceptanceHeading,
+  isRequirementsHeading,
+  splitCriterionLabel,
+  stripEmphasis,
+  type CriterionDraft,
+} from './acceptance.js';
 
 /**
  * Plain-text ticket parser.
@@ -18,12 +30,20 @@ import type {
  *   rather than guessing. The caller keeps the original text regardless.
  * - Large-input safe: one linear pass per line, and every regex is anchored or
  *   linear, so there is no catastrophic backtracking.
+ * - Acceptance criteria are not requirements. Items under an "Acceptance
+ *   criteria" (or "Definition of done", ...) heading go to
+ *   `acceptanceCriteria`, keeping "AC1: ..." IDs. Only that section counts:
+ *   an "AC1: ..." item anywhere else (for example "AC1: Air conditioner
+ *   unit 1 ...") stays a requirement. Every other section is parsed for
+ *   requirements as before.
  */
 
 export interface ParsedTicket {
   readonly title: string;
   readonly titleSource: TitleSource;
   readonly requirements: readonly TicketRequirement[];
+  /** Present only when the ticket states acceptance criteria (or has a section for them). */
+  readonly acceptanceCriteria?: readonly TicketAcceptanceCriterion[];
   readonly clarification: TicketClarification;
 }
 
@@ -293,9 +313,10 @@ function findNumberedSectionHeadings(lines: readonly string[], start: number): S
     if (item?.number === undefined || item.indent > MAX_SECTION_ITEM_INDENT) continue;
     if (run.length > 0 && (item.indent !== runIndent || item.number <= lastNumber)) closeRun();
     const raw = line.trimStart().replace(/^\(?\d{1,3}[.)][ \t]+/, '');
+    const known = !CHECKBOX.test(raw) && (isAcceptanceHeading(item.text) || isRequirementsHeading(item.text));
     run.push({
       index: i,
-      qualifies: isHeadingLikeItemText(raw, item.text) && hasSectionBody(lines, i, item.indent),
+      qualifies: (isHeadingLikeItemText(raw, item.text) || known) && hasSectionBody(lines, i, item.indent),
     });
     runIndent = item.indent;
     lastNumber = item.number;
@@ -346,7 +367,28 @@ export function parseTicketText(text: string): ParsedTicket {
 
   let section: string | undefined;
   let stack: Array<{ indent: number; rank: ListRank; id: string }> = [];
-  let openItem: { req: DraftRequirement; indent: number } | undefined;
+  /** The item that wrapped lines are appended to: a requirement or a criterion. */
+  let openItem: { target: { text: string }; indent: number; criterion?: CriterionDraft } | undefined;
+  const criteria: CriterionDraft[] = [];
+  let inAcceptance = false;
+  let sawAcceptanceSection = false;
+  /** The criterion that nested items (or items after its ":" lead-in) belong to. */
+  let criterionParent: { draft: CriterionDraft; indent: number } | undefined;
+
+  const enterSection = (name: string) => {
+    section = name;
+    inAcceptance = isAcceptanceHeading(name);
+    if (inAcceptance) sawAcceptanceSection = true;
+    criterionParent = undefined;
+  };
+
+  const addCriterion = (text: string, line: number, source: RequirementSource, indent: number): CriterionDraft => {
+    const draft = criterionDraft(text, line, source);
+    criteria.push(draft);
+    criterionParent = { draft, indent };
+    stack = [];
+    return draft;
+  };
   let itemContinues = false; // previous line belonged to openItem with no blank in between
   let prevBlank = true;
   let paragraph: Array<{ line: number; text: string }> = [];
@@ -378,6 +420,11 @@ export function parseTicketText(text: string): ParsedTicket {
     for (const sentence of splitSentences(joined)) {
       while (partIndex + 1 < offsets.length && (offsets[partIndex + 1] ?? 0) <= sentence.offset) {
         partIndex++;
+      }
+      if (inAcceptance) {
+        // In an acceptance criteria section every statement is a criterion.
+        if (!sentence.text.endsWith('?')) addCriterion(sentence.text, paragraph[partIndex]?.line ?? 1, 'sentence', 0);
+        continue;
       }
       if (!isRequirementSentence(sentence.text)) continue;
       requirements.push({
@@ -411,10 +458,30 @@ export function parseTicketText(text: string): ParsedTicket {
     if (item !== null && numberedHeadings.has(i)) {
       // "1. Ticket Input": names the section; its content follows.
       flushParagraph();
-      section = item.text.replace(/:$/, '').trimEnd();
+      enterSection(headingName(item.text));
       stack = [];
       openItem = undefined;
       itemContinues = false;
+      prevBlank = false;
+      continue;
+    }
+    if (item !== null && inAcceptance) {
+      flushParagraph();
+      const parent = criterionParent;
+      const nested =
+        inAcceptance &&
+        parent !== undefined &&
+        splitCriterionLabel(item.text) === null &&
+        (item.indent > parent.indent || (parent.draft.text.endsWith(':') && item.indent >= parent.indent));
+      if (nested) {
+        // A detail of the criterion above ("- AC2: Navigation works:" then "  - Home").
+        appendToCriterion(parent.draft, item.text, true);
+        openItem = { target: parent.draft, indent: item.indent, criterion: parent.draft };
+      } else {
+        const draft = addCriterion(item.text, lineNo, 'list', item.indent);
+        openItem = { target: draft, indent: item.indent, criterion: draft };
+      }
+      itemContinues = true;
       prevBlank = false;
       continue;
     }
@@ -431,7 +498,7 @@ export function parseTicketText(text: string): ParsedTicket {
       };
       requirements.push(req);
       stack.push({ indent: item.indent, rank: item.rank, id: req.id });
-      openItem = { req, indent: item.indent };
+      openItem = { target: req, indent: item.indent };
       itemContinues = true;
       prevBlank = false;
       continue;
@@ -439,7 +506,18 @@ export function parseTicketText(text: string): ParsedTicket {
 
     const trimmed = line.trim();
     const mdHeading = markdownHeading(line);
-    const endsWithColon = mdHeading === null && trimmed.endsWith(':');
+    const endsWithColon = mdHeading === null && stripEmphasis(trimmed).endsWith(':');
+
+    // In an acceptance criteria section, "AC1: ..." on a line of its own (not
+    // a list item) starts a criterion.
+    if (inAcceptance && mdHeading === null && splitCriterionLabel(trimmed) !== null) {
+      flushParagraph();
+      const draft = addCriterion(trimmed, lineNo, 'sentence', indentWidth(line));
+      openItem = { target: draft, indent: indentWidth(line), criterion: draft };
+      itemContinues = true;
+      prevBlank = false;
+      continue;
+    }
 
     // Wrapped text of the current list item: either directly below it, or an
     // indented paragraph after a blank line. A question is never a
@@ -452,7 +530,8 @@ export function parseTicketText(text: string): ParsedTicket {
       openItem !== undefined &&
       (wrapsItem || (indentedUnderItem && mdHeading === null && !trimmed.endsWith('?')))
     ) {
-      openItem.req.text += ` ${trimmed}`;
+      if (openItem.criterion !== undefined) appendToCriterion(openItem.criterion, trimmed, false);
+      else openItem.target.text += ` ${trimmed}`;
       itemContinues = true;
       prevBlank = false;
       continue;
@@ -460,7 +539,17 @@ export function parseTicketText(text: string): ParsedTicket {
 
     // A longer line ending in ":" that introduces a list ("Create a model
     // containing:") is itself a requirement; the list items nest under it.
-    const colonHeading = endsWithColon && wordCount(trimmed) <= MAX_COLON_HEADING_WORDS;
+    const colonHeading =
+      endsWithColon && (wordCount(trimmed) <= MAX_COLON_HEADING_WORDS || isAcceptanceHeading(trimmed) || isRequirementsHeading(trimmed));
+    if (endsWithColon && !colonHeading && introducesList(lines, i) && inAcceptance) {
+      // "The page shows:" followed by a list: one criterion with its items.
+      flushParagraph();
+      addCriterion(trimmed, lineNo, 'sentence', indentWidth(line));
+      openItem = undefined;
+      itemContinues = false;
+      prevBlank = false;
+      continue;
+    }
     if (endsWithColon && !colonHeading && introducesList(lines, i)) {
       flushParagraph();
       const indent = indentWidth(line);
@@ -483,7 +572,7 @@ export function parseTicketText(text: string): ParsedTicket {
 
     if (mdHeading !== null || colonHeading || (!endsWithColon && isPlainHeading(lines, i, start))) {
       flushParagraph();
-      section = mdHeading ?? trimmed.replace(/:$/, '').trim();
+      enterSection(mdHeading ?? headingName(trimmed));
       stack = [];
       openItem = undefined;
       itemContinues = false;
@@ -491,15 +580,18 @@ export function parseTicketText(text: string): ParsedTicket {
       continue;
     }
 
-    // Ordinary prose: ends any list, and is scanned for requirement sentences.
+    // Ordinary prose: ends any list, and is scanned for requirement sentences
+    // (or, in an acceptance criteria section, read as criteria).
     stack = [];
     openItem = undefined;
+    criterionParent = undefined;
     itemContinues = false;
     prevBlank = false;
     paragraph.push({ line: lineNo, text: trimmed });
   }
   flushParagraph();
 
+  const settled = finalizeCriteria(criteria);
   const reasons: ClarificationReason[] = [];
   if (titleResult.source === 'derived') {
     reasons.push({
@@ -529,6 +621,13 @@ export function parseTicketText(text: string): ParsedTicket {
       lines: markerLines,
     });
   }
+  if (sawAcceptanceSection && criteria.length === 0) {
+    reasons.push({
+      code: 'empty_acceptance_criteria',
+      message: 'The ticket has an acceptance criteria section, but it lists no criteria.',
+    });
+  }
+  reasons.push(...settled.reasons);
   // A "?" ending a word marks a question anywhere in the line ("Which one? TBD"),
   // but not inside URLs or code ("/search?q=1").
   const questionLines = linesMatching(lines, (t) => QUESTION_MARK.test(t));
@@ -544,6 +643,7 @@ export function parseTicketText(text: string): ParsedTicket {
     title: titleResult.title,
     titleSource: titleResult.source,
     requirements: requirements.map(toRequirement),
+    ...(sawAcceptanceSection || criteria.length > 0 ? { acceptanceCriteria: settled.criteria } : {}),
     clarification: { required: reasons.length > 0, reasons },
   };
 }

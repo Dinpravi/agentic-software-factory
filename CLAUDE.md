@@ -20,6 +20,8 @@ src/
               world only through adapter ports.
     tickets/  Ticket pipeline, one responsibility per module:
               input.ts (accept raw text), parser.ts (text -> structure),
+              acceptance.ts (acceptance criteria headings, "AC1:" labels,
+              ID settling),
               id.ts (ID generation), validation.ts (schema checks),
               repository.ts (storage via FileStoragePort), ingest.ts
               (orchestrates the others). index.ts re-exports them.
@@ -160,13 +162,28 @@ output. Never claim tests pass without running them.
 - Ticket handling must never invent content: requirements are text copied
   from the ticket. When extraction is unreliable, flag it in
   `clarification` rather than guessing.
+- Acceptance criteria stated in a ticket (items in an explicitly recognised
+  "Acceptance criteria" section; an "ACn:" item elsewhere stays a
+  requirement) live in `Ticket.acceptanceCriteria`, never in
+  `requirements`, with the ticket's own IDs (`idSource`). Absent means the
+  ticket states none (older tickets keep working); only then may a planner
+  derive criteria from requirements. When present, plans must carry exactly
+  those criteria (same IDs and text, none added, merged or dropped);
+  `validatePlanDraft` enforces this.
 - Validate untrusted data (anything read from disk or supplied by a user)
   with the validation module before using it as a typed object.
 - Planner providers (`PlannerPort`) only draft plans. Their output is
   untrusted and goes through `validatePlanDraft`; the planner service alone
   decides `status`/`clarification`, so no provider can mark a plan `ready`
-  while information is missing. Plans cite ticket requirement IDs for steps,
-  acceptance criteria and dependencies, never invented requirements.
+  while information is missing. Plans cite ticket requirement IDs for steps
+  and dependencies (at least one each), never invented requirements.
+  Acceptance criteria derived from requirements cite at least one; criteria
+  the ticket states itself cite the requirements they check, or none when no
+  requirement reliably matches.
+- The Claude planner's `--json-schema` is a command-line argument, so it
+  holds no ticket text: only generated IDs (`R1`, `AC1`), platform area IDs
+  and fixed values. Ticket text (description, requirements, criteria) goes
+  on stdin.
 - Label plan provenance honestly: `generatedBy.method` is `rule_based` for
   deterministic logic and `model` only for an actual AI model. Rule-based
   rationales must say they come from rules.

@@ -1,4 +1,5 @@
 import {
+  ACCEPTANCE_CRITERION_ID_SOURCES,
   TICKET_SCHEMA_VERSION,
   TICKET_STATUSES,
   type Result,
@@ -13,6 +14,7 @@ import { MAX_TICKET_LENGTH } from './input.js';
 export const MAX_STORED_TITLE_LENGTH = 200;
 
 const REQUIREMENT_ID = /^R[1-9]\d*$/;
+const ACCEPTANCE_CRITERION_ID = /^AC[1-9]\d*$/;
 const TITLE_SOURCES = ['explicit', 'first_line', 'derived'] as const;
 const REQUIREMENT_SOURCES = ['list', 'sentence'] as const;
 const CLARIFICATION_CODES = [
@@ -21,6 +23,8 @@ const CLARIFICATION_CODES = [
   'too_short',
   'unresolved_markers',
   'open_questions',
+  'empty_acceptance_criteria',
+  'acceptance_criterion_ids',
 ] as const;
 
 type Obj = Record<string, unknown>;
@@ -86,6 +90,42 @@ function validateRequirements(value: unknown, issues: ValidationIssue[]): void {
     }
     if (req.section !== undefined && !isNonEmptyString(req.section)) {
       issues.push({ path: `${at}.section`, message: 'must be a non-empty string when present' });
+    }
+  });
+}
+
+/** Acceptance criteria stated in the ticket: optional (absent on older tickets), unique "AC<n>" IDs. */
+function validateAcceptanceCriteria(value: unknown, issues: ValidationIssue[]): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    issues.push({ path: 'acceptanceCriteria', message: 'must be an array when present' });
+    return;
+  }
+  const ids = new Set<string>();
+  value.forEach((criterion: unknown, i) => {
+    const at = `acceptanceCriteria[${i}]`;
+    if (!isObject(criterion)) {
+      issues.push({ path: at, message: 'must be an object' });
+      return;
+    }
+    if (typeof criterion.id !== 'string' || !ACCEPTANCE_CRITERION_ID.test(criterion.id)) {
+      issues.push({ path: `${at}.id`, message: 'must look like "AC1", "AC2", ...' });
+    } else if (ids.has(criterion.id)) {
+      issues.push({ path: `${at}.id`, message: `duplicate acceptance criterion id "${criterion.id}"` });
+    } else {
+      ids.add(criterion.id);
+    }
+    if (!oneOf(ACCEPTANCE_CRITERION_ID_SOURCES, criterion.idSource)) {
+      issues.push({ path: `${at}.idSource`, message: `must be one of ${ACCEPTANCE_CRITERION_ID_SOURCES.join(', ')}` });
+    }
+    if (!isNonEmptyString(criterion.text)) {
+      issues.push({ path: `${at}.text`, message: 'must be a non-empty string' });
+    }
+    if (!isPositiveInteger(criterion.line)) {
+      issues.push({ path: `${at}.line`, message: 'must be a positive integer' });
+    }
+    if (!oneOf(REQUIREMENT_SOURCES, criterion.source)) {
+      issues.push({ path: `${at}.source`, message: `must be one of ${REQUIREMENT_SOURCES.join(', ')}` });
     }
   });
 }
@@ -182,6 +222,7 @@ export function validateTicket(
     issues.push({ path: 'createdAt', message: 'must be an ISO 8601 UTC timestamp like 2026-01-31T12:00:00.000Z' });
   }
   validateRequirements(value.requirements, issues);
+  validateAcceptanceCriteria(value.acceptanceCriteria, issues);
   validateClarification(value.clarification, issues);
   validateClassification(value.classification, issues);
 

@@ -103,6 +103,7 @@ common plain-text conventions when they are present:
 | Nested items | indented items, or bullets under a numbered item |
 | Lead-in lines | a longer line ending in `:` followed by a list (`Create a model containing:`) |
 | Requirement sentences | prose using `must`, `shall`, `should`, `need(s) to`, `has/have to`, `is/are required`, or starting with `Do not`, `Never`, `Always`, `Ensure`, `Make sure` |
+| Acceptance criteria | a section headed `Acceptance criteria`, `Acceptance Criteria (ACs)`, `Acceptance tests`, `ACs`, `Definition of done`, `Done when` or `Success criteria` (in any heading form above, also `**bold**`); inside it, ID labels such as `AC1:`, `AC1 -`, `AC-1.`, `[AC1]`, `**AC1:**` are kept. Outside such a section an `AC1:` item is an ordinary requirement |
 
 Limits: the input must be non-empty text with no NUL bytes, at most
 **100,000 characters**. LF, CRLF and CR line endings are all accepted.
@@ -122,19 +123,41 @@ Limits: the input must be non-empty text with no NUL bytes, at most
 3. **No invented content.** Every requirement is copied from the ticket with
    only its list marker removed (wrapped lines are joined with a space).
    Prose without requirement language is left out, not reworded.
-4. **Clarification.** If extraction is unreliable, the ticket gets status
+4. **Acceptance criteria are not requirements** (`acceptance.ts`). Everything
+   in an explicitly recognised acceptance criteria section goes to
+   `acceptanceCriteria`. These criteria are kept apart from `requirements`.
+   Only the section heading decides: an `ACn:` item under `Requirements` (or
+   with no heading), such as `AC1: Air conditioner unit 1 must report its
+   status`, stays a requirement.
+   - **Text:** each criterion keeps its text, minus the list marker and label.
+     Wrapped lines are joined with a space, and nested items with `; `. In
+     such a section every prose sentence is a criterion, not only those using
+     requirement wording.
+   - **IDs:** the ticket's own ID is kept (`idSource: "ticket"`); `AC-1` and
+     `ac1` become `AC1`. A criterion without a usable ID gets the next number
+     after the highest ID the ticket uses (`idSource: "assigned"`). That
+     covers criteria with no ID, a malformed one (`AC: ...`, `AC1 text`) or
+     a duplicate.
+   - **Ending the section:** the section ends at the next heading.
+   - **Older tickets:** tickets without criteria have no `acceptanceCriteria`
+     field and are parsed exactly as before.
+5. **Clarification.** If extraction is unreliable, the ticket gets status
    `needs_clarification` with machine-readable reasons:
    `missing_title`, `no_requirements`, `too_short` (fewer than 5 words),
-   `unresolved_markers` (`TBD`, `TBC`, `TODO`, `FIXME`, `??`) and
-   `open_questions` (a `?` ending a word, but not inside a URL), with line numbers where relevant.
+   `unresolved_markers` (`TBD`, `TBC`, `TODO`, `FIXME`, `??`),
+   `open_questions` (a `?` ending a word, but not inside a URL),
+   `empty_acceptance_criteria` (the section lists nothing) and
+   `acceptance_criterion_ids` (duplicated, malformed or empty criterion IDs),
+   with line numbers where relevant.
    Otherwise the status is `new`.
-5. **ID and timestamp** (`id.ts`): IDs look like `T-20261205-3f9a1c0b7e42`
+6. **ID and timestamp** (`id.ts`): IDs look like `T-20261205-3f9a1c0b7e42`
    (UTC date plus 48 random bits). The generator never repeats an ID within
    a process, and the repository refuses existing IDs, so ingestion retries
    with a fresh ID on a clash.
-6. **Validate** (`validation.ts`): checks required fields, status, ISO 8601
-   timestamp, ID format, requirement structure and maximum length, and
-   returns every problem with its field path.
+7. **Validate** (`validation.ts`): checks required fields, status, ISO 8601
+   timestamp, ID format, requirement and acceptance criterion structure
+   (unique `AC<n>` IDs) and maximum length, and returns every problem with
+   its field path.
 
 The original text is always kept, unchanged, in `description`.
 `classification` is optional metadata that the parser never fills in (there
@@ -182,6 +205,20 @@ Requirements:
   R2 (line 6): Export the currently filtered rows
   R3 (line 7): Use UTF-8 encoding
   R4 (line 8): The file name must include the report date
+```
+
+A ticket with an acceptance criteria section lists the criteria separately,
+with their own IDs:
+
+```
+Requirements:
+  R1 (line 5): Create a professional homepage.
+  R2 (line 6): Add a hero section.
+  R3 (line 7): Display three featured products.
+Acceptance criteria:
+  AC1 (line 11): Homepage renders successfully.
+  AC2 (line 12): Navigation links work.
+  AC3 (line 13): Three featured products are displayed.
 ```
 
 Exit codes: `0` success, `1` rejected input, missing ticket or storage error,
@@ -254,7 +291,7 @@ validated). Tickets with status `done` are rejected with `invalid_input`.
 | `platformAreas` | `{ areas, primary? }`. Each area has an `area`, a `confidence` (`high`/`medium`/`low`), a `rationale` and the `requirementIds` that support it. Zero areas means unknown, several means cross-area. |
 | `complexity` | `{ level, rationale }`, where level is `low`, `medium`, `high` or `unknown`. It is an estimate, never a measurement, and the rationale is required. |
 | `steps` | `S1`, `S2`, ... each with `description`, the `requirementIds` it implements (at least one) and `dependsOn` (earlier steps only) |
-| `acceptanceCriteria` | `AC1`, ... each derived from at least one ticket requirement |
+| `acceptanceCriteria` | `AC1`, ... When the ticket states its own criteria, exactly those (same IDs and text); each cites the requirements it checks, or none when no requirement reliably matches. Otherwise derived from the requirements, each citing at least one. |
 | `dependencies` | `D1`, ... each citing the requirement that states it |
 | `assumptions` | `A1`, ... stated explicitly |
 | `risks` | `K1`, ... |
@@ -284,6 +321,9 @@ plans:
 - unknown fields
 - duplicate or badly formed IDs
 - references to requirements the ticket does not have
+- for a ticket that states acceptance criteria: any criterion added, left
+  out, renumbered or reworded. These criteria may cite no requirement; derived
+  criteria must cite at least one.
 - steps that depend on later steps or on themselves
 - missing rationales
 - invalid timestamps
@@ -298,8 +338,12 @@ problem. Its rules:
 
 - **Steps:** one step per top-level requirement, covering the requirements
   nested under it, then a final step to add tests.
-- **Acceptance criteria:** one per leaf requirement, in the ticket's own
-  words. A lead-in line ending in ":" is kept as context.
+- **Acceptance criteria:** when the ticket states its own, exactly those,
+  with their IDs and text. Each cites the requirements it shares a
+  significant word with (a rule, not an analysis), or none. The test step
+  names the criterion IDs and asks for test cases named after them. Only for
+  tickets that state no criteria is one derived per leaf requirement, in the
+  ticket's own words. A lead-in line ending in ":" is kept as context.
 - **Dependencies:** taken from requirements that use wording such as
   "depends on", "requires", "integrate with", "existing" or "blocked by".
 - **Platform areas:** suggested by whole-word keyword matches in the title,

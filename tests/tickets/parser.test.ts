@@ -211,9 +211,10 @@ describe('parseTicketText: list formats', () => {
   });
 
   it('uses short headings as sections', () => {
-    const reqs = parseTicketText('T\n\n## Scope\n- one\n\nConstraints\n\n- two\n\nAcceptance criteria:\n- three')
-      .requirements;
-    expect(reqs.map((r) => r.section)).toEqual(['Scope', 'Constraints', 'Acceptance criteria']);
+    const parsed = parseTicketText('T\n\n## Scope\n- one\n\nConstraints\n\n- two\n\nAcceptance criteria:\n- three');
+    expect(parsed.requirements.map((r) => r.section)).toEqual(['Scope', 'Constraints']);
+    // Items under an acceptance criteria heading are criteria, not requirements (Demo 1 bug).
+    expect(parsed.acceptanceCriteria?.map((c) => [c.id, c.text])).toEqual([['AC1', 'three']]);
   });
 });
 
