@@ -762,7 +762,17 @@ claude -p --output-format json --json-schema <ExecutionReport schema>
   - adding packages
   - claiming tests pass
 
-  It also asks for an accurate report.
+  It also asks for an accurate report, and explains two validator rules up
+  front so generated tests are not wasted:
+  - the evidence declaration format (`[evidence <ticket-id> AC1]`);
+  - the test screen: modules loaded only with quoted literal paths, only
+    the allowed Node.js built-ins, and no refused call or API named anywhere
+    in the file, not even in a comment or string. A refused file is not run,
+    so none of its tests count.
+
+  The prompt only describes these rules; the validator still enforces them.
+  A unit test checks the prompt's examples against `test-policy.ts`
+  (`ALLOWED_BUILTINS`, `hazardsIn`), so the two cannot drift apart.
 
 This containment was checked against the real CLI (v2.1.x): writes and edits
 in the workspace succeeded. Writing `../outside.txt` and reading `/etc/hosts`
