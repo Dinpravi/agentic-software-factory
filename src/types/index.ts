@@ -21,6 +21,27 @@ export interface FactoryConfig {
   readonly logLevel: LogLevel;
 }
 
+export const PLANNER_PROVIDERS = ['rule-based', 'claude'] as const;
+export type PlannerProviderName = (typeof PLANNER_PROVIDERS)[number];
+
+/** How the Claude Code planner provider runs the local `claude` CLI. */
+export interface ClaudeCodeSettings {
+  /** Executable name (looked up on PATH) or absolute path. */
+  readonly executable: string;
+  readonly timeoutMs: number;
+  /** Model alias or name passed to `--model`; the CLI default when unset. */
+  readonly model?: string;
+  /** Spending cap passed to `--max-budget-usd`; none when unset. */
+  readonly maxBudgetUsd?: number;
+}
+
+/** Planner selection. Separate from FactoryConfig: only `factory plan` needs it. */
+export interface PlannerConfig {
+  /** Provider used when `--provider` is not given. */
+  readonly provider: PlannerProviderName;
+  readonly claude: ClaudeCodeSettings;
+}
+
 export interface ConfigIssue {
   readonly key: string;
   readonly message: string;

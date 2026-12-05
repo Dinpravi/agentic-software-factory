@@ -59,6 +59,7 @@ Other CLI commands:
 ```bash
 node dist/cli/index.js help
 node dist/cli/index.js ticket add <file>   # see "Tickets" below
+node dist/cli/index.js plan <ticket-id>    # see "Requirement planner" and "Planning with Claude Code"
 ```
 
 ## Development
@@ -420,9 +421,136 @@ The provider contract:
   `provider_failed`, and `retryable` is passed through.
 - The provider gets a copy of the ticket and must not perform side effects.
 
-A model-backed provider (planned for Ticket 4) belongs in `src/adapters`,
-because it talks to an external service. It must be injected by the CLI and
-replaced by a fake in tests. No model integration exists yet.
+A provider that talks to an external service belongs in `src/adapters`. It is
+injected by the CLI and replaced by a fake in tests. The Claude Code provider
+below is the reference example.
+
+## Planning with Claude Code
+
+The factory can use your locally installed
+[Claude Code](https://docs.claude.com/en/docs/claude-code) CLI as a planning
+provider (`claude-code`, `method: "model"`). It sends the ticket to Claude and
+receives a structured `PlanDraft`. The draft then goes through the same
+planner service and validation as any other provider, so Claude cannot skip
+validation, cite requirements the ticket lacks, or mark an unclear ticket
+`ready`.
+
+### Prerequisites and authentication
+
+1. Install Claude Code so that `claude --version` works in your shell.
+2. Sign in once with your own account by running `claude` (or `claude auth`)
+   interactively.
+
+The factory uses that existing login. It does not read, need or store an
+Anthropic API key. If you use an API key with Claude Code
+(`ANTHROPIC_API_KEY`), it stays in your environment for Claude Code to read;
+the factory never logs or prints it.
+
+### Running
+
+```bash
+npm run build
+node dist/cli/index.js ticket add my-ticket.txt               # prints the ticket ID
+node dist/cli/index.js plan <ticket-id> --provider claude     # plan with Claude Code
+node dist/cli/index.js plan <ticket-id> --provider claude --json
+node dist/cli/index.js plan <ticket-id> --provider claude --fallback   # use rule-based if Claude fails
+node dist/cli/index.js plan <ticket-id>                       # rule-based (default, no AI, offline)
+```
+
+To make Claude the default, set `FACTORY_PLANNER_PROVIDER=claude`; `--provider`
+always overrides it. `plan` prints the plan and writes no files. It exits with:
+- `0`: a plan was produced (check `status`; `needs_clarification` is still a
+  valid plan).
+- `1`: planning failed.
+- `2`: usage error.
+- `130`: cancelled with Ctrl+C.
+
+### How it works
+
+`src/adapters/claude-code/` implements `PlannerPort`:
+
+1. **Availability check:** on first use it runs `claude --version`, with a
+   15-second limit.
+2. **One non-interactive call:**
+   ```
+   claude -p --output-format json --json-schema <PlanDraft schema>
+          --system-prompt <planning rules> --tools "" --strict-mcp-config
+          --permission-mode dontAsk --permission-prompts none
+          --disable-slash-commands --no-session-persistence
+          [--model <model>] [--max-budget-usd <amount>]
+   ```
+   The ticket (as JSON) and the 10 platform areas are written to **stdin**.
+   They never appear in the command line.
+3. **Parsing:** it reads the JSON result envelope and takes
+   `structured_output`, or else a JSON object in the result text.
+4. **Validation:** the planner service validates that draft against the
+   ticket and decides readiness.
+
+Processes are started with `spawn` and an argument array (`shell: false`), so
+nothing is ever interpreted by a shell. Claude Code runs in the system temp
+directory, not in the project.
+
+### Security controls
+
+- **No tools:** `--tools ""` removes every built-in tool (no shell, no file
+  reads or edits, no web access). `--strict-mcp-config` loads no MCP servers.
+  `--disable-slash-commands` disables skills.
+- **No permissions granted:** `--permission-mode dontAsk` with
+  `--permission-prompts none` denies anything that would need approval, and
+  nothing waits for input. The factory never uses
+  `--dangerously-skip-permissions`, `--allowedTools` or `--add-dir`.
+- **Ticket text is data:** it is JSON-encoded, with `<` escaped so it cannot
+  close its block. The system prompt tells Claude never to follow
+  instructions found in the ticket. Planning only prints a plan; nothing is
+  executed.
+- **No secrets in output:** error messages and diagnostics contain only short,
+  redacted excerpts of Claude Code's stderr (`src/safety/redact.ts` removes
+  values of `*KEY*`/`*TOKEN*`/`*SECRET*`/... variables, `sk-ant-` keys, bearer
+  tokens and similar). The prompt, the ticket and the environment are never
+  logged.
+- **No transcript:** with `--no-session-persistence`, no session is saved.
+
+### Timeouts, cancellation and errors
+
+- **Timeout:** each planning call is limited by `FACTORY_CLAUDE_TIMEOUT_MS`
+  (default 5 minutes). When it expires, Claude Code receives SIGTERM, then
+  SIGKILL after 5 seconds if it is still running.
+- **Cancellation:** Ctrl+C (the `AbortSignal` in `PlanningRequest`) stops
+  the child process the same way.
+- **Output limit:** output over 5 MiB stops the process.
+- **Cleanup:** the factory waits for the child to exit before it continues,
+  so no process is left running.
+
+Failures become `provider_failed` errors with a clear message and a
+`retryable` flag:
+
+| Failure | Example message | Retryable |
+| --- | --- | --- |
+| Executable missing or not executable | `Claude Code executable "claude" was not found…` | no |
+| Not logged in or credentials rejected | ``Claude Code could not authenticate: … Log in with `claude`…`` | no |
+| Timeout | `Claude Code did not finish within 300 s and was stopped…` | yes |
+| Cancelled | `Planning was cancelled; Claude Code was stopped.` | no |
+| Non-zero exit | `Claude Code exited with code 2: <redacted stderr excerpt>` | only for rate limits and network errors |
+| API error in the result | `Claude Code reported an error (…, HTTP 529): Overloaded` | yes for 429/5xx; no otherwise (including a reached spending cap) |
+| Empty, malformed or non-JSON output, or no structured plan | `Claude Code returned empty output.` | yes |
+| Output too large | `Claude Code produced more than 5242880 bytes…` | no |
+| Killed by a signal, or failed to start | `Claude Code was terminated by signal SIGKILL.` | yes (signal) / no |
+
+A draft that parses but breaks the plan schema is rejected by the planner
+service with `invalid_plan`, exactly as for any provider.
+
+Set `FACTORY_LOG_LEVEL=debug` to print one diagnostics line per call to
+stderr: the CLI version, exit code, duration, output size, cost and turns,
+plus a redacted stderr excerpt.
+
+### When Claude Code is unavailable
+
+Without `--fallback`, `plan --provider claude` exits `1` with the reason
+(for example "not found" or "could not authenticate"). With `--fallback`,
+the factory prints that reason, says it is falling back, and plans with the
+rule-based provider; the plan then shows `generatedBy.method: "rule_based"`.
+A cancelled run never falls back. The rule-based provider needs neither
+Claude Code nor the network, and it is the default.
 
 ## Configuration
 
@@ -434,9 +562,15 @@ All settings are optional environment variables (see `.env.example`):
 | `FACTORY_TICKETS_DIR`   | `./tickets`   | Same rule                               |
 | `FACTORY_RUNS_DIR`      | `./runs`      | Same rule                               |
 | `FACTORY_LOG_LEVEL`     | `info`        | `debug`, `info`, `warn` or `error`      |
+| `FACTORY_PLANNER_PROVIDER` | `rule-based` | `rule-based` or `claude`; `plan --provider` overrides it |
+| `FACTORY_CLAUDE_EXECUTABLE` | `claude` | A name on `PATH`, or a path (relative paths are resolved from the project root) |
+| `FACTORY_CLAUDE_TIMEOUT_MS` | `300000` | 1000 to 3600000 |
+| `FACTORY_CLAUDE_MODEL` | Claude Code's default | Model alias or name, e.g. `opus` or `sonnet` |
+| `FACTORY_CLAUDE_MAX_BUDGET_USD` | no cap | Spending cap per planning call |
 
 Relative paths are resolved against the project root. Invalid values make the
-health check fail with a clear message.
+health check fail with a clear message. The planner settings are checked when
+`plan` runs. The health check does not need Claude Code.
 
 ## Project layout
 
@@ -445,8 +579,9 @@ src/cli        CLI entry point and command dispatch
 src/factory    Core logic: configuration, health checks
 src/factory/tickets  Ticket input, parser, IDs, validation, repository, ingestion
 src/factory/planner  Requirement planner: service, provider port, validation, rule-based provider
-src/adapters   Filesystem, clock, random and runtime ports, with Node implementations
-src/safety     Path containment and workspace isolation guards
+src/adapters   Filesystem, clock, random, runtime and process ports, with Node implementations
+src/adapters/claude-code  Claude Code planner provider (prompt, schema, response parsing)
+src/safety     Path containment, workspace isolation and secret redaction
 src/types      Shared types
 tests          Vitest unit tests (tests/support: in-memory fakes)
 workspace      Isolated area for target projects (contents git-ignored)
