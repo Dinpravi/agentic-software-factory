@@ -183,8 +183,8 @@ describe('prepareWorkspace: isolation', () => {
     expect(WORKSPACE_SNAPSHOT_OPTIONS.skipDirNames).toEqual(['.git', 'node_modules']);
   });
 
-  it('protects the factory source, tests, manifests, CLAUDE.md and configuration', () => {
-    for (const p of ['src', 'tests', 'package.json', 'package-lock.json', 'CLAUDE.md', 'tsconfig.json', '.env', '.claude']) {
+  it('protects the factory source, tests, manifests, documentation and configuration', () => {
+    for (const p of ['src', 'tests', 'package.json', 'package-lock.json', 'CLAUDE.md', 'README.md', 'docs', 'tsconfig.json', '.env', '.claude']) {
       expect(PROTECTED_FACTORY_PATHS).toContain(p);
     }
   });

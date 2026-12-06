@@ -19,7 +19,11 @@ src/
               Pure where possible; no direct I/O. It talks to the outside
               world only through adapter ports.
     tickets/  Ticket pipeline, one responsibility per module:
-              input.ts (accept raw text), parser.ts (text -> structure),
+              input.ts (accept raw text), parser.ts (text -> structure:
+              the single pass over the lines), text-structure.ts (list
+              items, markdown headings, sentences, requirement language),
+              title.ts (extractTitle), headings.ts (plain and numbered
+              section headings), clarification.ts (clarification reasons),
               acceptance.ts (acceptance criteria headings, "AC1:" labels,
               ID settling),
               id.ts (ID generation), validation.ts (schema checks),
@@ -27,8 +31,11 @@ src/
               (orchestrates the others). index.ts re-exports them.
     planner/  Requirement planner: port.ts (PlannerPort, the provider
               interface), service.ts (planTicket orchestration and
-              readiness), input-validation.ts, plan-validation.ts,
-              errors.ts, rule-based-provider.ts (deterministic provider).
+              readiness), input-validation.ts, plan-validation.ts
+              (validateImplementationPlan, readiness codes),
+              draft-validation.ts (validatePlanDraft, draft fields and the
+              ticket's own criteria), plan-schema.ts (limits, type guards,
+              shared field checks), errors.ts, rule-based-provider.ts (deterministic provider).
     execution/  Execution engine, provider-independent: port.ts
               (ExecutionPort), service.ts (executePlan: decides status),
               input-validation.ts, workspace.ts (prepareWorkspace isolation
@@ -38,7 +45,12 @@ src/
               plan + post-run workspace manifest, saved next to the result).
     validation/ Independent validation, provider-independent: port.ts
               (WorkspaceReaderPort, SyntaxCheckerPort, TestRunnerPort),
-              service.ts (validateExecution: decides status), input-validation.ts,
+              service.ts (validateExecution: orchestrates the steps, decides
+              status), context.ts (ValidationDeps, ValidateOptions,
+              VALIDATION_LIMITS, shared helpers), workspace-checks.ts
+              (since-execution and unexpected-file checks), inspect-files.ts
+              (file and syntax checks), run-tests.ts (package scripts,
+              discovery, evidence scope, running tests), input-validation.ts,
               files.ts (language, decoding, malformed output), syntax.ts
               (JSON, HTML structure), test-policy.ts (discovery, static
               screening, package.json script inspection, TAP parsing),
@@ -56,9 +68,12 @@ src/
               shared by validate and report.
     reporting/  Reporting engine, read-only and independent of Claude:
               service.ts (generateTicketReport loads ticket, execution,
-              record/plan, validation; assembleReport combines them, takes
-              the recorded safety decision or asks the SafetyEngine, redacts
-              with safety/redact.ts), status.ts (OVERALL_STATUS_RULES R1-R11,
+              record/plan, validation), assemble.ts (assembleReport combines
+              them, takes the recorded safety decision or asks the
+              SafetyEngine, redacts with safety/redact.ts), contracts.ts
+              (ReportSources, ReportDeps, ReportError), sections.ts (one
+              report section per record, durationMs, redactDeep), issues.ts
+              (outstanding issues, limitations), status.ts (OVERALL_STATUS_RULES R1-R11,
               decideOverallStatus), validation.ts (validateTicketReport
               honesty rules), markdown.ts (renderReportMarkdown, escaping),
               id.ts (RPT-<date>-<hex> IDs).
@@ -125,6 +140,9 @@ tickets/      Stored tickets, one <id>.json per ticket. The JSON files are
 runs/         Runtime: run logs and artifacts. Git-ignored contents.
 demo/         Static record of the demo runs: ticket texts, reports and a
               workspace snapshot. Never read or written by the factory.
+docs/         Per-stage reference (tickets, planning, execution, validation,
+              safety, reporting), linked from README.md. Protected like
+              README.md: a run that changes it fails.
 ```
 
 Dependency direction: `cli → factory → (adapters ports, safety, types)`.
@@ -259,7 +277,8 @@ output. Never claim tests pass without running them.
   `selectDefaultExecution`, the Safety Engine and `redactSecrets`; do not
   copy their logic into `factory/reporting`. The overall status comes only
   from `decideOverallStatus`, whose precedence (R1-R11) is documented in
-  README "Reporting"; change the table, the README and the tests together.
+  docs/reporting.md ("Overall status"); change the table, that page and the
+  tests together.
   Missing or corrupt records are `unavailable`/`not_validated`/`not_recorded`
   and never count as success; only R10 yields `completed`, and
   `validateTicketReport` rejects a `completed` report unless safety is not
