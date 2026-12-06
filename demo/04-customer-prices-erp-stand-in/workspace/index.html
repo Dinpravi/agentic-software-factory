@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customer-specific prices: browser demo</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header__inner">
+      <p class="site-header__brand">Demo Shop</p>
+      <p class="site-header__note">Local demo · fictional data · the ERP and login are stand-ins</p>
+    </div>
+  </header>
+
+  <main class="layout">
+    <p id="load-error" class="load-error" role="alert" hidden></p>
+
+    <section class="panel controls" aria-labelledby="controls-title">
+      <h2 id="controls-title" class="panel__title">Demo settings</h2>
+
+      <label class="field__label" for="user-select">User</label>
+      <select id="user-select" class="field__select"></select>
+      <p id="session-info" class="session-info" aria-live="polite"></p>
+
+      <label class="field__label" for="product-select">Product</label>
+      <select id="product-select" class="field__select"></select>
+    </section>
+
+    <section class="panel product" aria-label="Product detail" aria-live="polite">
+      <div id="product-page"></div>
+
+      <dl id="price-details" class="details">
+        <div class="details__row">
+          <dt>SKU</dt>
+          <dd id="detail-sku"></dd>
+        </div>
+        <div class="details__row">
+          <dt>Price type</dt>
+          <dd id="detail-price-type"></dd>
+        </div>
+        <div class="details__row">
+          <dt>Applicable price</dt>
+          <dd id="detail-price"></dd>
+        </div>
+      </dl>
+    </section>
+  </main>
+
+  <noscript>
+    <p class="load-error">This demo needs JavaScript.</p>
+  </noscript>
+
+  <!-- The loader first, then the existing modules (wrapped by serve-demo.js). -->
+  <script src="browser-demo.js"></script>
+  <script src="src/erp-stand-in.js"></script>
+  <script src="src/login-stand-in.js"></script>
+  <script src="src/price-block.js"></script>
+  <script src="src/price-service.js"></script>
+  <script src="src/product-page.js"></script>
+</body>
+</html>
