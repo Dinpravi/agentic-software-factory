@@ -231,5 +231,49 @@ cd demo/04-customer-prices-erp-stand-in/workspace
 node --test        # or: npm test   (7/7 pass)
 ```
 
+## View the demos in a browser
+
+Everything runs on your own machine with fictional data; nothing is sent
+anywhere. Stop each server with `Ctrl+C`.
+
+### Demos 1–3: the Apex Industrial website
+
+The factory built these as one static website, so the snapshot opens as it
+is:
+
+```bash
+cd demo/workspace-snapshot
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Open <http://127.0.0.1:8000/> and use the menu at the top:
+
+| Page | Demo | What to try |
+|---|---|---|
+| Home (`index.html`) | 1 | The landing page: products, about and contact sections |
+| Catalogue (`catalogue.html`) | 2 | Search all 12 products; filter by category and availability |
+| Enquiry (`enquiry.html`) | 3 | Send an enquiry with made-up details; you get a reference number |
+| Leads (`leads.html`) | 3 | See the enquiry, search and filter leads, change a lead's status |
+
+Leads are kept only in the browser's local storage. To start again, clear
+the site data for `127.0.0.1` in the browser.
+
+### Demo 4: customer-specific prices
+
+Demo 4 built a price service, not a page. A small browser demo was added by
+hand afterwards: `index.html`, `styles.css`, `browser-demo.js` and
+`serve-demo.js`. The factory did not generate these files. The demo uses
+the generated modules unchanged and has no pricing logic of its own.
+
+```bash
+cd demo/04-customer-prices-erp-stand-in/workspace
+node serve-demo.js
+```
+
+Open <http://127.0.0.1:8080/>, then pick a user (Guest, Distributor 1,
+Distributor 2, Consumer) and a product. The price and price type update
+straight away. That folder's [README](04-customer-prices-erp-stand-in/workspace/README.md)
+lists the expected result for every combination.
+
 To run the factory itself on a fresh ticket, see the main
 [README](../README.md#quick-start).
